@@ -29,7 +29,7 @@ defineProps<{
       <div><dt>覆盖城市</dt><dd>{{ overview.cityNames || '暂无城市数据' }}</dd></div>
       <div><dt>覆盖日期</dt><dd>{{ coverage ? `${coverage.from} 至 ${coverage.to}` : '未声明覆盖范围' }}</dd></div>
     </dl>
-    <p v-if="overview.sourceKind !== 'simulated'" class="note">业务知识截止日由维护者声明，不表示已观察未来运营。来源证据为维护者批次确认，上游 OSM 对象版本未知。</p>
+    <p v-if="overview.sourceKind !== 'simulated'" class="note">业务知识截止日由维护者声明，不表示已观察未来运营。坐标来自 OpenStreetMap，部分早期点位缺少上游版本记录。</p>
   </section>
 </template>
 

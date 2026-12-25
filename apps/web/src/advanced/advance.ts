@@ -3,13 +3,14 @@
  *
  * 边界：
  * - 保存计划只产出“已通过应用层 decodeRecord 校验的完整记录”；本切片不写存储，
- *   交给会话层真正落库（当前 records.add 只接受单个 DateView，多段链条需要新的写入路径）。
+ *   由会话层负责写入存储。
  * - 总体完乘=基础∪进阶（按物理区间去重，取最早完成日期）；本模块校验这个不变量，
  *   不自行重算——计算仍归 completion.calculateCompletion，避免两份统计口径。
  * - pending 五类原因整条保留、不计入任何计数；未知原因如实带码显示，不吞错。
  * - 日期/径路字段在领域层就拒绝修改（E_FIELDS），不是只在界面上藏起来。
  */
 import { calculateCompletion } from '../../../../packages/application/completion.mjs';
+import { passengerEndpointsAvailable } from '../../../../packages/application/date-view.mjs';
 import { decodeRecord } from '../../../../packages/application/records.mjs';
 import { PENDING_REASONS } from '../../../../packages/application/topology-mapping.mjs';
 import type { ChainDraft, Leg } from './chain';
@@ -38,7 +39,7 @@ const PENDING_TEXT: Readonly<Record<PendingReason, string>> = Object.freeze({
   'snapshot-mapping-required': '记录来自其他快照，需要按当前快照复核映射；整条保留为待处理，不计入统计。',
   'through-service-mapping-required': '这条记录可能是旧格式的换乘链（一条记录含两次乘车）。本版本不再支持在一条记录内表达换乘，建议删除后按两次乘车分别录入；在此之前整条保留为待处理，不计入统计。',
   'path-mapping-required': '记录径路与当前快照的区间序列不一致；整条保留为待处理，不计入统计。',
-  'service-alignment-required': '基础录入的起终点不属于同一趟车，可能需要中途换乘；整条保留为待处理，不计入统计，建议删除后分两次录入。',
+  'service-alignment-required': '补录的起终点不属于同一趟车，可能需要中途换乘；整条保留为待处理，不计入统计，建议删除后分两次录入。',
   'topology-mapping-required': '记录区间在统计日期已变更或停用，需要拓扑映射复核；整条保留为待处理，不计入统计。',
 });
 
@@ -86,7 +87,7 @@ export function buildAdvancedSave(
   command: AdvancedSaveCommand,
 ): AdvancedSave {
   const last = chain.legs[chain.legs.length - 1];
-  if (!last) throw new AdvanceFailure('E_PATH', '还没有任何区段，不能保存进阶记录');
+  if (!last) throw new AdvanceFailure('E_PATH', '还没有任何区段，不能保存乘车记录');
   for (let index = 1; index < chain.legs.length; index += 1) {
     const previous = chain.legs[index - 1] as (typeof chain.legs)[number];
     const current = chain.legs[index] as (typeof chain.legs)[number];
@@ -131,6 +132,9 @@ export function buildAdvancedSave(
     }
     throw new AdvanceFailure('E_SCHEMA', `记录未通过应用层校验：${error instanceof Error ? error.message : String(error)}`);
   }
+  if (!passengerEndpointsAvailable(network, record)) {
+    throw new AdvanceFailure('E_PATH', '所选线路在该日期不允许在起点上车或终点下车，不能保存。');
+  }
   return Object.freeze({
     record: Object.freeze(record),
     serviceLineIds: Object.freeze(serviceLineIds),
@@ -139,7 +143,7 @@ export function buildAdvancedSave(
   });
 }
 
-/** 只接受备注/车次；任何日期或径路字段都会被领域层拒绝。 */
+/** 只接受备注（及历史遗留 vehicle 兼容字段）；任何日期或径路字段都会被领域层拒绝。 */
 export function metadataFromInput(input: Readonly<Record<string, unknown>>): { readonly note?: string; readonly vehicle?: string } {
   const extra = Object.keys(input).filter((key) => !(EDITABLE_FIELDS as readonly string[]).includes(key));
   if (extra.length > 0) {
@@ -241,7 +245,7 @@ export function summarizeAdvance(facts: unknown, network: TransitNetwork, onDate
 }
 
 export function describeAdvanceCounts(summary: AdvanceSummary): string {
-  return `基础 ${summary.counts.basic} 个区间 · 进阶 ${summary.counts.advanced} 个区间 · 总体 ${summary.counts.overall} 个区间`
+  return `补录 ${summary.counts.basic} 个区间 · 乘车记录 ${summary.counts.advanced} 个区间 · 总体 ${summary.counts.overall} 个区间`
     + `（并集，同区间只计一次，重叠 ${summary.counts.overlap}）· 待处理 ${summary.counts.pending} 条（不计入统计）`;
 }
 
@@ -260,7 +264,7 @@ function recordIdOf(row: unknown): string | null {
 export function withoutRecord(facts: FactsInput, layer: 'basic' | 'advanced', recordId: string): FactsInput {
   const rows = facts[layer];
   const next = rows.filter((row) => recordIdOf(row) !== recordId);
-  if (next.length === rows.length) throw new AdvanceFailure('E_REFERENCE', `未找到记录：${recordId}`);
+  if (next.length === rows.length) throw new AdvanceFailure('E_REFERENCE', '未找到要删除的记录；可能已在其他页面删除，请刷新后重试。');
   return Object.freeze({
     basic: layer === 'basic' ? Object.freeze(next) : facts.basic,
     advanced: layer === 'advanced' ? Object.freeze(next) : facts.advanced,

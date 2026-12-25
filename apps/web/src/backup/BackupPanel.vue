@@ -4,6 +4,7 @@
  * 用户明确确认后才执行整份替换，取消不写任何记录。
  */
 import { computed, nextTick, ref, watch } from 'vue';
+import { PLAINTEXT_WARNING } from '../../../../packages/application/backup.mjs';
 import {
   backupFileName,
   isBusy,
@@ -101,14 +102,15 @@ async function onFile(event: Event): Promise<void> {
     <div class="actions">
       <div class="action">
         <h3>导出</h3>
-        <p>下载一个包含全部乘车记录的 JSON 文件。</p>
+        <p>下载一个包含全部乘车记录的正式备份文件（通用标准格式）。</p>
+        <p class="plaintext-warning">{{ PLAINTEXT_WARNING }}；本服务不留存备份文件。</p>
         <button type="button" class="primary" :disabled="busy || state.phase === 'importing'" @click="onExport">
           导出备份
         </button>
       </div>
       <div class="action">
         <h3>导入</h3>
-        <p>选择文件后先校验格式，再确认是否整份替换。</p>
+        <p>支持当前正式备份文件与历史旧版备份文件；选择后先校验格式，再确认是否整份替换。</p>
         <label class="file">
           <span>选择备份文件</span>
           <input type="file" accept="application/json,.json" :disabled="!canPickFile" @change="onFile" />
@@ -143,6 +145,7 @@ h3 { margin: 0; font-size: .95rem; }
 .actions { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
 .action { display: grid; gap: .4rem; align-content: start; padding: .9rem 1rem; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-1); }
 .action p { margin: 0; font-size: .85rem; color: var(--ink-2); }
+.action .plaintext-warning { padding: .45rem .6rem; background: var(--warn-soft); color: var(--warn-ink); border-radius: var(--radius-1); font-weight: 600; }
 .action button, .file { justify-self: start; }
 button { min-height: 44px; font: inherit; padding: 0 .8rem; cursor: pointer; }
 .file { display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; font-size: .9rem; color: var(--brand); }

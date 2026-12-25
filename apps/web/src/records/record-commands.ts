@@ -6,7 +6,7 @@
  * 无效草稿送进持久化层，也保证组件不复制领域规则。
  */
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
-import type { VehicleDetails } from '../../../../packages/application/records.mjs';
+import type { RideDetails, VehicleDetails } from '../../../../packages/application/records.mjs';
 
 export type RecordLayer = 'basic' | 'advanced';
 
@@ -63,9 +63,14 @@ export function newRecordId(now: Date = new Date(), random: () => number = Math.
   return `record-${stamp}-${suffix}`;
 }
 
-/** 记录列表展示模型；站名缺失时保留 id，避免伪造名称。 */
+/**
+ * 记录列表展示模型。
+ * 基础记录保持原语义：名称缺失时保留 id，避免伪造站名或线路名；
+ * 进阶记录不向用户显示内部 id，缺失时用“未知车站/未知线路”占位。
+ */
 export interface RecordSummary {
   readonly vehicleDetails?: VehicleDetails;
+  readonly rideDetails?: RideDetails;
   readonly id: string;
   readonly layer: RecordLayer;
   readonly onDate: string;
@@ -73,6 +78,38 @@ export interface RecordSummary {
   readonly lineNames: readonly string[];
   readonly note: string;
   readonly vehicle: string;
+  /** 进阶记录的只读路径细节：按已存区间还原里程与途经站；基础记录没有。 */
+  readonly details?: AdvancedDetails;
+}
+
+export interface AdvancedDetails {
+  /** 存入区间的长度合计（米）；任一区间缺长度时保持 null，不拿部分数据冒充全程。 */
+  readonly mileageMetres: number | null;
+  /** 起终点之间的途经站显示名；区间顺序对不上时为空，不猜路径。 */
+  readonly viaStations: readonly string[];
+}
+
+/** 由有序区间还原里程与途经站：只认事实层里已经存下的 sectionIds，不重新选径。 */
+function advancedDetails(network: TransitNetwork, record: RecordSummaryInput): AdvancedDetails {
+  const sections = (record.sectionIds ?? [])
+    .map((id) => network.sections.find((row) => row.id === id))
+    .filter((row): row is NonNullable<typeof row> => Boolean(row));
+  const complete = sections.length === (record.sectionIds ?? []).length && sections.length > 0;
+  const mileageMetres = complete && sections.every((row) => typeof row.lengthMetres === 'number')
+    ? sections.reduce((sum, row) => sum + (row.lengthMetres ?? 0), 0)
+    : null;
+  const viaStations: string[] = [];
+  let current = record.fromStationId;
+  for (const section of sections) {
+    if (section.fromStationId === current) current = section.toStationId;
+    else if (section.toStationId === current) current = section.fromStationId;
+    else return { mileageMetres, viaStations: [] };
+    if (current !== record.toStationId) {
+      const name = network.stations.find((station) => station.id === current)?.name;
+      if (name) viaStations.push(name);
+    }
+  }
+  return { mileageMetres, viaStations };
 }
 
 export function summarizeRecords(
@@ -81,25 +118,32 @@ export function summarizeRecords(
 ): RecordSummary[] {
   const physicalNames = new Map(network.lines.map(line => [line.id, line.name]));
   const serviceNames = new Map(network.services.map(service => [service.id, service.name]));
-  const nameOf = (id: string) => network.stations.find((station) => station.id === id)?.name ?? id;
+  const stationName = (id: string, layer: RecordLayer) =>
+    network.stations.find((station) => station.id === id)?.name ?? (layer === 'advanced' ? '未知车站' : id);
+  const lineName = (id: string, layer: RecordLayer) =>
+    serviceNames.get(id) ?? (layer === 'advanced' ? '未知线路' : id);
   return (['basic', 'advanced'] as const).flatMap((layer) =>
     facts[layer].map((record) => ({
       id: record.id,
       layer,
       onDate: record.occurredOn,
-      endpoints: `${nameOf(record.fromStationId)} → ${nameOf(record.toStationId)}`,
+      endpoints: `${stationName(record.fromStationId, layer)} → ${stationName(record.toStationId, layer)}`,
       lineNames: record.physicalLineId
-        ? [physicalNames.get(record.physicalLineId) ?? record.physicalLineId]
-        : (record.serviceLineIds ?? []).map(id => serviceNames.get(id) ?? id),
+        ? [physicalNames.get(record.physicalLineId) ?? (layer === 'advanced' ? '未知线路' : record.physicalLineId)]
+        : (record.serviceLineIds ?? []).map(id => lineName(id, layer)),
       note: record.note,
       vehicle: record.vehicle,
       ...(record.vehicleDetails ? { vehicleDetails: { ...record.vehicleDetails } } : {}),
+      ...(record.rideDetails ? { rideDetails: { ...record.rideDetails } } : {}),
+      ...(layer === 'advanced' ? { details: advancedDetails(network, record) } : {}),
     })),
   );
 }
 
 export interface RecordSummaryInput {
+  readonly networkSnapshotId?: string;
   readonly vehicleDetails?: VehicleDetails;
+  readonly rideDetails?: RideDetails;
   readonly sectionIds?: readonly string[];
   readonly physicalLineId?: string;
   readonly id: string;

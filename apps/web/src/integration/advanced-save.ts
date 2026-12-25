@@ -6,6 +6,8 @@
  * 本模块只负责把界面提交的视图字段裁成事实字段、按顺序调用端口，并把每一步的
  * 失败翻译成可展示的结果——任何一步失败都不会被吞掉。
  */
+import { passengerEndpointsAvailable, sectionAvailableForRide } from '../../../../packages/application/date-view.mjs';
+import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 import type { AdvancedRecordInput } from '../advanced/panelTypes';
 import { newRecordId } from '../records/record-commands';
 
@@ -48,9 +50,9 @@ export interface AdvancedSaveResult {
 const FAILURE_MESSAGES: Readonly<Record<string, string>> = Object.freeze({
   E_CONFLICT: '记录已被其他窗口修改，请刷新后重试。',
   E_DUPLICATE: '记录编号已存在，请重试。',
-  E_FORMAT: '进阶记录字段不符合事实格式，未保存。',
+  E_FORMAT: '乘车记录字段不符合事实格式，未保存。',
   E_PATH: '该日期没有可办客的完整径路，未保存。',
-  E_STORAGE: '本地写入失败，进阶记录未保存，请重试。',
+  E_STORAGE: '本地写入失败，乘车记录未保存，请重试。',
   E_REFERENCE: '记录不存在或已被删除，请刷新列表。',
 });
 
@@ -101,7 +103,7 @@ function failureOf(state: SaveState): AdvancedSaveResult {
     recalculated: false,
     errorCode: state.errorCode,
     retryable: state.retryable,
-    message: FAILURE_MESSAGES[code] ?? `保存进阶记录失败${state.message ? `：${state.message}` : '，请重试'}。`,
+    message: FAILURE_MESSAGES[code] ?? `保存乘车记录失败${state.message ? `：${state.message}` : '，请重试'}。`,
   };
 }
 
@@ -109,30 +111,37 @@ function failureOf(state: SaveState): AdvancedSaveResult {
 export async function runAdvancedSave(
   deps: AdvancedSaveDeps,
   payload: unknown,
-  snapshotId: string,
+  network: TransitNetwork,
   signal?: AbortSignal,
 ): Promise<AdvancedSaveResult> {
   if (signal?.aborted) {
     return { ok: false, saved: false, recalculated: false,
-      message: '已取消，未保存进阶记录。', errorCode: 'E_ABORT', retryable: true };
+      message: '已取消，未保存乘车记录。', errorCode: 'E_ABORT', retryable: true };
   }
   if (!isAdvancedRecordInput(payload)) {
     return { ok: false, saved: false, recalculated: false,
-      message: '进阶记录字段不完整，未保存。', errorCode: 'E_FORMAT', retryable: false };
+      message: '乘车记录字段不完整，未保存。', errorCode: 'E_FORMAT', retryable: false };
   }
-  const record = advancedRecordWrite(payload, snapshotId);
+  const record = advancedRecordWrite(payload, network.snapshotId);
+  // 选站后数据可能已更新。起终站仍可办客，不代表途经区间当天也能乘坐。
+  const sections = new Map(network.sections.map(row => [row.id, row]));
+  if (!passengerEndpointsAvailable(network, record) ||
+      !record.sectionIds.every(id => sectionAvailableForRide(sections.get(id), network, record.occurredOn))) {
+    return { ok: false, saved: false, recalculated: false,
+      message: FAILURE_MESSAGES.E_PATH, errorCode: 'E_PATH', retryable: false };
+  }
   const written = await deps.addAdvancedRecord(record);
   if (written.phase !== 'ready') return failureOf(written);
   if (signal?.aborted) {
     return { recordId: record.id, ok: true, saved: true, recalculated: false,
-      message: '进阶记录已保存，但取消发生在重算前；统计未刷新。', errorCode: 'E_ABORT', retryable: true };
+      message: '乘车记录已保存，但取消发生在重算前；统计未刷新。', errorCode: 'E_ABORT', retryable: true };
   }
   const recalculated = await deps.recalculate();
   if (recalculated.phase !== 'ready') {
     return { recordId: record.id, ok: true, saved: true, recalculated: false,
-      message: `进阶记录已保存；统计重算失败${recalculated.message ? `：${recalculated.message}` : ''}，可重试重算。`,
+      message: `乘车记录已保存；统计重算失败${recalculated.message ? `：${recalculated.message}` : ''}，可重试重算。`,
       errorCode: recalculated.errorCode, retryable: recalculated.retryable };
   }
   return { recordId: record.id, ok: true, saved: true, recalculated: true,
-    message: '进阶记录已保存，统计已更新。', errorCode: null, retryable: false };
+    message: '乘车记录已保存，统计已更新。', errorCode: null, retryable: false };
 }

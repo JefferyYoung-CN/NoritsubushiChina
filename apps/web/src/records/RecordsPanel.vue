@@ -5,6 +5,7 @@
  */
 import { computed, nextTick, ref, watch } from 'vue';
 import type { DateView } from '../../../../packages/application/date-view.mjs';
+import type { ReviewedMapping } from '../../../../packages/application/topology-mapping.mjs';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 import {
   commandFromDraft,
@@ -20,6 +21,7 @@ import { labelOf } from './labels';
 const props = defineProps<{
   network: TransitNetwork;
   view: DateView | null;
+  reviewed?: ReviewedMapping;
   facts: { readonly basic: readonly RecordSummaryInput[]; readonly advanced: readonly RecordSummaryInput[] };
   busy?: boolean;
   /**
@@ -46,7 +48,7 @@ const summary = ref<HTMLElement | null>(null);
 watch(() => props.savedRecordId, id => {
   if (id !== submitted.value?.id) return;
   const lastSave = props.lastSave ?? null;
-  localMessage.value = lastSave ? describeSavedPlan(lastSave, props.network) : '基础记录已保存。';
+  localMessage.value = lastSave ? describeSavedPlan(lastSave, props.network) : '补录已保存。';
   if ((lastSave === null || lastSave.runs.length > 0) && note.value === submitted.value?.note) {
     note.value = '';
   }
@@ -70,7 +72,7 @@ const routeReady = computed(() => props.view !== null && props.view.routeAvailab
  * 预览只在确有已记录段时出现，常态录入不重复「本次区间」摘要；[role="status"] 不参与提交拦截。
  */
 const savePreview = computed(() => {
-  const plan = basicSavePlan(props.view, props.facts.basic);
+  const plan = basicSavePlan(props.view, props.facts.basic, props.reviewed);
   if (!plan || plan.covered === 0) return '';
   return describeSavePlan(plan, props.network);
 });
@@ -105,7 +107,7 @@ function submit(): void {
   <section class="records" aria-labelledby="records-title" tabindex="-1">
     <div class="section-head">
       <h2 id="records-title"><span class="step-num" aria-hidden="true">3</span>备注并保存</h2>
-      <p class="section-lead">这里只录入基础完乘；链式行程请使用「进阶」标签。</p>
+      <p class="section-lead">这里只录入补录完乘；链式行程请使用「乘车记录」页。</p>
     </div>
     <p class="summary-line">
       <span class="summary-line__label">本次区间</span>

@@ -114,6 +114,8 @@ describe('record form error association', () => {
       attachTo: document.body,
       props: { network: fixtureNetwork(), facts: { basic, advanced: [] }, busy: false },
     });
+    // 查看记录页默认展示乘车记录；本组用例检查补录层的行内确认焦点。
+    await wrapper.findAll('.layers button').find(button => button.text() === '补录')!.trigger('click');
     const row = wrapper.findAll('button').find(button => button.text() === '删除');
     expect(row).toBeTruthy();
     await row?.trigger('click');
@@ -134,6 +136,7 @@ describe('delete confirmation releases focus to the persisted section', () => {
       attachTo: document.body,
       props: { network: fixtureNetwork(), facts: { basic, advanced: [] }, busy: false },
     });
+    await wrapper.findAll('.layers button').find(button => button.text() === '补录')!.trigger('click');
     await wrapper.findAll('button').find(button => button.text() === '删除')?.trigger('click');
     await flushPromises();
     await wrapper.findAll('button').find(button => button.text() === '确认删除')?.trigger('click');
@@ -174,6 +177,7 @@ describe('delete confirmation releases focus to the persisted section', () => {
       attachTo: document.body,
       props: { network: fixtureNetwork(), facts: { basic, advanced: [] }, busy: false },
     });
+    await wrapper.findAll('.layers button').find(button => button.text() === '补录')!.trigger('click');
     await wrapper.findAll('button').find(button => button.text() === '删除')?.trigger('click');
     await flushPromises();
     await wrapper.findAll('button').find(button => button.text() === '取消')?.trigger('click');
@@ -307,11 +311,11 @@ describe('App shell accessibility', () => {
   test('status is announced once, aria-controls only points at a rendered panel, title follows the view', async () => {
     const wrapper = render();
     await flushPromises();
-    const hidden = wrapper.find('p.sr-only');
-    const duplicates = wrapper.findAll('p[role="status"]').filter(node => node.text() === hidden.text());
-    expect(duplicates).toHaveLength(1);
+    // 切页状态只由页面头部那一个 sr-only 状态节点播报；进阶层筛选控件自带的播报不算重复。
+    expect(wrapper.findAll('#content > p.sr-only[role="status"]')).toHaveLength(1);
 
-    expect(wrapper.find('#tab-records').attributes('aria-controls')).toBe('panel-records');
+    expect(wrapper.find('#tab-advanced').attributes('aria-controls')).toBe('panel-advanced');
+    expect(wrapper.find('#tab-records').attributes('aria-controls')).toBeUndefined();
     expect(wrapper.find('#tab-stats').attributes('aria-controls')).toBeUndefined();
 
     await wrapper.find('#tab-stats').trigger('click');

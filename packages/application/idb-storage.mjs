@@ -47,9 +47,9 @@ const STORE = 'scopes';
 const DATABASE_NAME = 'noritsubushi-phase1';
 const DATABASE_VERSION = 1;
 
-// 与 fake-storage.mjs:4 相同：备注/车辆不影响重算输入。
+// 与 fake-storage.mjs:4 相同：备注/车辆、车辆库引用与乘车附加信息都是附加信息，不影响重算输入。
 const completionInput = facts => canonical(Object.fromEntries(Object.entries(facts).map(([layer, rows]) =>
-  [layer, rows.map(({ note, vehicle, vehicleDetails, ...row }) => row)])));
+  [layer, rows.map(({ note, vehicle, vehicleDetails, vehicleRef, rideDetails, ...row }) => row)])));
 
 const initialState = () => ({
   revision: 0,

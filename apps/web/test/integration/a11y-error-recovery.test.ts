@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { choose } from '../search-select';
-import { buildStatistics } from '../../../../packages/application/completion.mjs';
+import { buildStatistics, COMPLETION_ALGORITHM_VERSION } from '../../../../packages/application/completion.mjs';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 import { fixtureNetwork } from './fixtures';
 import { failureMessage } from '../../src/integration/workspace';
@@ -26,7 +26,7 @@ const cfg = vi.hoisted(() => ({
   calculation: null as {
     status: 'pending' | 'running' | 'ready' | 'failed';
     generation: number;
-    context: { onDate: string; snapshotId: string } | null;
+    context: { onDate: string; snapshotId: string; algorithmVersion?: string } | null;
     error: string | null;
   } | null,
   addFailure: false,
@@ -71,7 +71,8 @@ vi.mock('../../src/integration/workspace', async importOriginal => {
             return emit(failed('calculate', actual.failureMessage('E_STORAGE', new Error('quota'), '', 'calculate')));
           }
           // 发布成功：结果上下文与本次输入对齐，后续自动检查不会重复触发。
-          cfg.calculation = { status: 'ready', generation: 1, context: { onDate, snapshotId: network.snapshotId }, error: null };
+          cfg.calculation = { status: 'ready', generation: 1,
+            context: { onDate, snapshotId: network.snapshotId, algorithmVersion: COMPLETION_ALGORITHM_VERSION }, error: null };
           return emit(ready());
         },
         async addRecord(_view, command) {
@@ -108,6 +109,9 @@ async function choosePair(wrapper: ReturnType<typeof mount>, from: string, to: s
 }
 
 async function enterTrip(wrapper: ReturnType<typeof mount>): Promise<void> {
+  // 默认页是乘车记录；本组用例检查补录页的错误横幅与重试。
+  await wrapper.get('#tab-records').trigger('click');
+  await flushPromises();
   await wrapper.get('.modes button').trigger('click');
   await choose(wrapper, 'line-finder-query', 'L1');
   await choosePair(wrapper, 'A', 'B');
@@ -200,6 +204,17 @@ describe('统计重算失败的文案不再冒充保存', () => {
 });
 
 describe('自动重算：触发一次、同一输入不重复、失败不无限重试', () => {
+  test('日期与线路包都相同，旧版统计仍须自动重算一次', async () => {
+    const snapshotId = fixtureNetwork().snapshotId;
+    cfg.calculation = { status: 'ready', generation: 1, error: null,
+      context: { onDate: '2026-10-30', snapshotId, algorithmVersion: 'phase1.completion.v1' } };
+    const wrapper = render(); await flushPromises();
+    expect(cfg.calculate).toHaveBeenCalledOnce();
+    await wrapper.get('#tab-stats').trigger('click'); await flushPromises();
+    expect(cfg.calculate).toHaveBeenCalledOnce();
+    expect(wrapper.get('#stats-calc').text()).toContain('统计结果对应 2026-10-30');
+  });
+
   test('打开后旧结果自动补算一次，之后同一输入不再触发', async () => {
     cfg.calculation = staleCalculation('old-snapshot');
     const wrapper = render(); await flushPromises();

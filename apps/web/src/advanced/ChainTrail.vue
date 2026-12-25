@@ -21,7 +21,7 @@ defineProps<{ summary: ChainSummary }>();
     </ol>
     <!-- 整圈记录起终点相同：站序只列一次起点，整圈含义用文字写明（读屏可读，不靠图标）。 -->
     <p v-if="summary.loop" class="loop">{{ summary.fromStation.stationName }} → {{ summary.toStation?.stationName }} · 整圈</p>
-    <p class="note">径路只读：{{ summary.serviceLineIds.join(' → ') || '尚未选择线路' }}。</p>
+    <p class="note">径路只读：{{ summary.serviceLineLabels.join(' → ') || '尚未选择线路' }}。</p>
   </section>
 </template>
 

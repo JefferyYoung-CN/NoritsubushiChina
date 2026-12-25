@@ -3,9 +3,24 @@ import { foldedLoop, matchFoldedInterval } from './folded-loop.mjs';
 import { serviceAlignment } from './service-alignment.mjs';
 import { serviceCycle } from './simple-cycle.mjs';
 
-const validatedViews = new WeakSet();
+const validatedViews = new WeakMap();
 export const isDateView = view => validatedViews.has(view);
+// 只信建视图时验证过的网络，不接受保存命令自报的增站关系。
+export const networkForDateView = view => validatedViews.get(view);
 const previousDay = value => new Date(Date.parse(`${value}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
+
+/** 未选线路时只判断车站；已选线路的办客起日不能改变区间通行状态。 */
+export function passengerAvailable(network, stationId, onDate, { serviceLineId, physicalLineId } = {}) {
+  return network.passengerPeriods.some(row => row.stationId === stationId && row.kind === 'passenger' && active(row, onDate)) &&
+    !network.passengerOpenings?.some(row => row.stationId === stationId && onDate < row.from &&
+      (row.serviceId === serviceLineId || row.lineId === physicalLineId));
+}
+
+/** 一次乘车只有首段上车、末段下车；中间接续点不构成乘降。 */
+export function passengerEndpointsAvailable(network, record) {
+  return passengerAvailable(network, record.fromStationId, record.occurredOn, { serviceLineId: record.serviceLineIds[0] }) &&
+    passengerAvailable(network, record.toStationId, record.occurredOn, { serviceLineId: record.serviceLineIds.at(-1) });
+}
 
 export function closureForSection(section, network, onDate) {
   return network.policies.closures.find(row => row.lineId === section.lineId && row.closedOn <= onDate &&
@@ -21,11 +36,18 @@ export function statisticalSections(network, onDate) {
   });
 }
 
-// Service membership may end during a temporary suspension before the physical
-// section is declared retired. Preserve the last jointly valid ownership date.
+function suspensionForSection(section, network, onDate) {
+  return network.policies.suspensions.find(row => row.sectionIds.includes(section.id) && active(row, onDate));
+}
+
+// 临停期间运营成员有空档，统计与线路展示仍按停运前归属；能否乘坐另按当日状态判断。
 export function serviceDateForSection(section, network, onDate) {
   const closure = closureForSection(section, network, onDate);
-  if (!closure) return onDate;
+  if (!closure) {
+    const suspension = suspensionForSection(section, network, onDate);
+    return suspension ? previousDay(suspension.from) : onDate;
+  }
+  // 永久关闭前也可能已临停，取最后一个共同有效的运营日。
   const line = network.lines.find(row => row.id === section.lineId);
   const dates = network.memberships.filter(row => row.sectionId === section.id).flatMap(member => {
     const service = network.services.find(row => row.id === member.serviceId);
@@ -42,10 +64,7 @@ function topology(network, serviceId, onDate) {
   const result = [];
   for (const member of network.memberships.filter(row => row.serviceId === serviceId)) {
     const section = network.sections.find(row => row.id === member.sectionId);
-    const closure = closureForSection(section, network, onDate);
-    const suspension = network.policies.suspensions.find(row => row.sectionIds.includes(section.id) &&
-      row.from <= onDate && (row.until === null || onDate < row.until));
-    const topologyDate = closure ? serviceDateForSection(section, network, onDate) : suspension ? previousDay(suspension.from) : onDate;
+    const topologyDate = serviceDateForSection(section, network, onDate);
     const line = network.lines.find(row => row.id === section.lineId);
     const service = network.services.find(row => row.id === member.serviceId);
     if (active(member, topologyDate) && active(section, topologyDate) && active(line, topologyDate) && active(service, topologyDate)) result.push(section);
@@ -130,9 +149,14 @@ function replayCycle(cycle, fromStationId, toStationId, sectionIds) {
 export function sectionStatus(section, network, onDate) {
   const closure = closureForSection(section, network, onDate);
   if (closure) return { status: 'retired', retiredOn: closure.closedOn };
-  const suspension = network.policies.suspensions.find(row => row.sectionIds.includes(section.id) &&
-    row.from <= onDate && (row.until === null || onDate < row.until));
-  return suspension ? { status: 'temporary' } : { status: 'operated' };
+  return suspensionForSection(section, network, onDate) ? { status: 'temporary' } : { status: 'operated' };
+}
+
+// 新行程保存和旧事实重算都以乘车日为准，统计归属日不能替代它。
+export function sectionAvailableForRide(section, network, onDate) {
+  return !!section && active(section, onDate) &&
+    network.lines.some(line => line.id === section.lineId && active(line, onDate)) &&
+    sectionStatus(section, network, onDate).status === 'operated';
 }
 
 /**
@@ -212,8 +236,11 @@ export function buildDateView(network, request) {
           request.sectionIds.length === route.length && route.every((row, index) => row.id === request.sectionIds[index]),
           'E_PATH', 'request.sectionIds', 'Explicit sections must match the unique physical path');
       }
-      requireValue(serviceAlignment(network, request.physicalLineId, route.map(row => row.id), onDate).aligned,
-        'E_SERVICE_ALIGN', 'request', 'Path must align with a single service alignment');
+      // 停运造成的服务空档无法靠分段补录解决，不能当成换乘提示。
+      const aligned = serviceAlignment(network, request.physicalLineId, route.map(row => row.id), onDate).aligned;
+      const suspended = !aligned && route.some(row => suspensionForSection(row, network, onDate));
+      requireValue(aligned, suspended ? 'E_PATH' : 'E_SERVICE_ALIGN', 'request',
+        suspended ? 'Route temporarily suspended' : 'Path must align with a single service alignment');
     } else {
       const service = network.services.find(row => row.id === request.serviceLineId);
       requireValue(service, 'E_PATH', 'request.serviceLineId', 'Service line unavailable');
@@ -257,7 +284,7 @@ export function buildDateView(network, request) {
   const stationIds = new Set(route.flatMap(row => [row.fromStationId, row.toStationId]));
   const stations = network.stations.filter(row => stationIds.has(row.id)).map(row => ({ ...row,
     name: network.names.find(name => name.stationId === row.id && active(name, onDate))?.name ?? null,
-    passengerAvailable: network.passengerPeriods.some(period => period.stationId === row.id && period.kind === 'passenger' && active(period, onDate)) }));
+    passengerAvailable: passengerAvailable(network, row.id, onDate, request) }));
   const retiredTopologyDates = [...new Set(retiredSections.map(section => previousDay(sectionStatus(section, network, onDate).retiredOn)))].sort();
   const view = freeze({ kind: 'date-view', snapshotId: network.snapshotId, sourceKind: network.sourceKind,
     sourceUse: network.sourceUse, attribution: network.attribution, releaseReady: false, onDate, serviceLineId: request.serviceLineId,
@@ -270,7 +297,7 @@ export function buildDateView(network, request) {
     retiredLengthMetres: mileage(network, retiredSections).lengthMetres,
     ...Object.fromEntries(Object.entries(mileage(network, route)).filter(([key]) => key !== 'lengthMetres')),
     retiredTopologyDates, retiredTopologyDate: retiredTopologyDates.length === 1 ? retiredTopologyDates[0] : null });
-  validatedViews.add(view);
+  validatedViews.set(view, network);
   return view;
 }
 

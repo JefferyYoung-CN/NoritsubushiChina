@@ -7,7 +7,7 @@ defineProps<{
   overview: InputOverview | null;
   /** retryable 仅作为诊断数据由加载器透传，不驱动渲染；重试按钮可见性只由 code 判断（见模板），勿据此改变其他不可重试码的行为。 */
   error: { readonly code: string; readonly message: string; readonly retryable: boolean } | null;
-  /** 来源提示（模拟/重建封套时为整句中文；真实封套为 null，不渲染）。 */
+  /** 仅在模拟包或局部复核期间说明数据范围。 */
   notice?: string | null;
 }>();
 const emit = defineEmits<{ reload: [] }>();

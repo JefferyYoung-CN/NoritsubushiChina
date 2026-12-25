@@ -103,11 +103,20 @@ export interface DateViewObservation {
 }
 
 export function isDateView(view: unknown): view is DateView;
+export function networkForDateView(view: DateView): TransitNetwork | undefined;
+export function passengerAvailable(network: TransitNetwork, stationId: string, onDate: string,
+  line?: { readonly serviceLineId?: string | null; readonly physicalLineId?: string }): boolean;
+export function passengerEndpointsAvailable(network: TransitNetwork, record: {
+  readonly occurredOn: string; readonly fromStationId: string; readonly toStationId: string;
+  readonly serviceLineIds: readonly string[];
+}): boolean;
 
 export function closureForSection(section: DateViewSectionRef, network: TransitNetwork, onDate: string):
   TransitNetwork['policies']['closures'][number] | undefined;
 export function statisticalSections(network: TransitNetwork, onDate: string): TransitNetwork['sections'][number][];
 export function serviceDateForSection(section: TransitNetwork['sections'][number], network: TransitNetwork, onDate: string): string;
+export function sectionAvailableForRide(section: TransitNetwork['sections'][number] | undefined,
+  network: TransitNetwork, onDate: string): boolean;
 
 export function sectionStatus(
   section: DateViewSectionRef,

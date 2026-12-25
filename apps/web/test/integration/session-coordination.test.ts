@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import type { VueWrapper } from '@vue/test-utils';
 import { choose } from '../search-select';
-import { buildStatistics } from '../../../../packages/application/completion.mjs';
+import { buildStatistics, COMPLETION_ALGORITHM_VERSION } from '../../../../packages/application/completion.mjs';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 import { fixtureNetwork } from './fixtures';
 import type { Workspace, WorkspaceOperation, WorkspaceSnapshot, WorkspaceState } from '../../src/integration/workspace';
@@ -25,7 +25,7 @@ const cfg = vi.hoisted(() => ({
   calculation: null as {
     status: 'pending' | 'running' | 'ready' | 'failed';
     generation: number;
-    context: { onDate: string; snapshotId: string } | null;
+    context: { onDate: string; snapshotId: string; algorithmVersion?: string } | null;
     error: string | null;
   } | null,
   addFailure: false,
@@ -78,7 +78,7 @@ vi.mock('../../src/integration/workspace', async importOriginal => {
           await cfg.calculate(network, onDate);
           cfg.calculation = {
             status: 'ready', generation: (cfg.calculation?.generation ?? 0) + 1,
-            context: { onDate, snapshotId: network.snapshotId }, error: null,
+            context: { onDate, snapshotId: network.snapshotId, algorithmVersion: COMPLETION_ALGORITHM_VERSION }, error: null,
           };
           return emit(ready());
         },
@@ -138,6 +138,9 @@ async function choosePair(wrapper: VueWrapper, from: string, to: string): Promis
 }
 
 async function enterTrip(wrapper: VueWrapper): Promise<void> {
+  // 默认首屏是乘车记录；这些用例检查补录页的保存与重试链路。
+  await wrapper.get('#tab-records').trigger('click');
+  await flushPromises();
   await wrapper.get('.modes button').trigger('click');
   await choose(wrapper, 'line-finder-query', 'L1');
   await choosePair(wrapper, 'A', 'B');
@@ -165,12 +168,14 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('#1 重算不重叠：两个日期的计算交错完成', () => {
+describe('重算不重叠：两个日期的计算交错完成', () => {
   test('先完成的既不解除全页忙碌，也不播报「统计已更新」；后一个算完才收尾', async () => {
     const wrapper = render();
     await flushPromises();
 
-    // 基础记录页改日期 → 第一个计算开始（挂起）。
+    // 补录页改日期 → 第一个计算开始（挂起）。
+    await wrapper.get('#tab-records').trigger('click');
+    await flushPromises();
     gateCalculations();
     await wrapper.get('#records-page-date').setValue('2024-06-11');
     await flushPromises();
@@ -207,6 +212,8 @@ describe('#1 重算不重叠：两个日期的计算交错完成', () => {
   test('同一输入的重算合并成一次，不会因为保存/切页再算一遍', async () => {
     const wrapper = render();
     await flushPromises();
+    await wrapper.get('#tab-records').trigger('click');
+    await flushPromises();
     gateCalculations();
     await wrapper.get('#records-page-date').setValue('2024-06-11');
     await flushPromises();
@@ -222,7 +229,7 @@ describe('#1 重算不重叠：两个日期的计算交错完成', () => {
   });
 });
 
-describe('#2 换快照：过期任务不写当前输入，新输入最终被补算', () => {
+describe('换快照：过期任务不写当前输入，新输入最终被补算', () => {
   test('旧快照计算未完成时重新校验数据到新快照，旧任务结束后由新任务收尾', async () => {
     const first = fixtureNetwork();
     const next = { ...first, snapshotId: 'snap-next', snapshotAsOf: '2024-02-01' };
@@ -277,7 +284,7 @@ describe('#2 换快照：过期任务不写当前输入，新输入最终被补�
   });
 });
 
-describe('#3 保存失败后的重试入口', () => {
+describe('保存失败后的重试入口', () => {
   test('切到别的页再回来，「重试保存」仍在，并用同一份载荷重新提交', async () => {
     const wrapper = render();
     await flushPromises();
@@ -338,11 +345,13 @@ describe('#3 保存失败后的重试入口', () => {
   });
 });
 
-describe('#4 页签方向键的焦点跟随', () => {
+describe('页签方向键的焦点跟随', () => {
   test('视图内容还没准备好时焦点已在新页签，且一次切换只产生一次焦点', async () => {
     const wrapper = render();
     await flushPromises();
-    // 「已保存」页沿用自己的默认日期，切过去会触发一次重算，也就是视图准备需要等异步结果。
+    // 先到补录页改日期；切到统计页会用自己的默认日期再排一次重算，视图准备需要等异步结果。
+    await wrapper.get('#tab-records').trigger('click');
+    await flushPromises();
     await wrapper.get('#records-page-date').setValue('2024-06-11');
     await flushPromises();
     expect(cfg.calculate).toHaveBeenCalledTimes(1);
@@ -350,20 +359,20 @@ describe('#4 页签方向键的焦点跟随', () => {
     gateCalculations();
     (wrapper.get('#tab-records').element as HTMLElement).focus();
     expect(document.activeElement).toBe(wrapper.get('#tab-records').element);
-    const target = wrapper.get('#tab-saved').element;
+    const target = wrapper.get('#tab-stats').element;
     let focusCount = 0;
     target.addEventListener('focus', () => { focusCount += 1; });
 
     // 不等待任何 tick 就检查：焦点必须在事件处理里已经跟随。
-    void wrapper.get('#tab-records').trigger('keydown', { key: 'ArrowRight' });
+    void wrapper.get('#tab-records').trigger('keydown', { key: 'ArrowLeft' });
     expect(document.activeElement).toBe(target);
-    // 内容确实还没切换（面板仍是基础记录页），焦点不是等视图准备完才动的。
+    // 内容确实还没切换（面板仍是补录页），焦点不是等视图准备完才动的。
     expect(wrapper.find('#panel-records').exists()).toBe(true);
 
     await flushPromises();
     expect(cfg.calculate).toHaveBeenCalledTimes(2);
     expect(wrapper.find('#panel-records').exists()).toBe(false);
-    expect(wrapper.get('#tab-saved').attributes('aria-selected')).toBe('true');
+    expect(wrapper.get('#tab-stats').attributes('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(target);
 
     // 计算结束后不得再补一次 focus：一次切换只播报一次「已选择」。
@@ -374,18 +383,18 @@ describe('#4 页签方向键的焦点跟随', () => {
   });
 
   test('目标页签不可用时不会移动焦点', async () => {
-    // 工作区没打开时所有需要工作区的视图都不可用：此时按方向键不能抢走焦点。
+    // 工作区没打开时所有需要工作区的视图都不可用：首屏停在乘车记录，按方向键不能抢走焦点。
     cfg.openGate = new Promise<void>(() => {});
     const wrapper = render();
     await flushPromises();
-    (wrapper.get('#tab-records').element as HTMLElement).focus();
-    expect(document.activeElement).toBe(wrapper.get('#tab-records').element);
+    (wrapper.get('#tab-advanced').element as HTMLElement).focus();
+    expect(document.activeElement).toBe(wrapper.get('#tab-advanced').element);
 
-    void wrapper.get('#tab-records').trigger('keydown', { key: 'ArrowRight' });
+    void wrapper.get('#tab-advanced').trigger('keydown', { key: 'ArrowRight' });
     await flushPromises();
-    expect(document.activeElement).toBe(wrapper.get('#tab-records').element);
-    expect(wrapper.get('#tab-records').attributes('aria-selected')).toBe('true');
-    expect(wrapper.find('#panel-records').exists()).toBe(true);
-    expect(statusText(wrapper)).not.toContain('已切换到已保存');
+    expect(document.activeElement).toBe(wrapper.get('#tab-advanced').element);
+    expect(wrapper.get('#tab-advanced').attributes('aria-selected')).toBe('true');
+    expect(wrapper.find('#panel-advanced').exists()).toBe(true);
+    expect(statusText(wrapper)).not.toContain('已切换到查看记录');
   });
 });

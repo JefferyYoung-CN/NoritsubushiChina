@@ -1,3 +1,4 @@
+import { coordinateReferenceOf } from '@noritsubushi/application/coordinate-table';
 import { decodeApplicationEnvelope } from '@noritsubushi/application/development-input';
 import { decodeReducedEnvelope } from '@noritsubushi/application/reduced-input';
 import type { TransitNetwork, SourceKind } from '../../../packages/application/reader.mjs';
@@ -15,6 +16,8 @@ export interface InputOverview {
   readonly serviceCount: number;
   readonly cityNames: string;
   readonly attribution: string;
+  /** 独立公开的坐标表路径；未声明时为 null。 */
+  readonly coordinateTableUrl: string | null;
 }
 
 export function toOverview(network: TransitNetwork): InputOverview {
@@ -24,6 +27,7 @@ export function toOverview(network: TransitNetwork): InputOverview {
     stationCount: network.stations.length, sectionCount: network.sections.length,
     serviceCount: network.services.length, cityNames: network.cities.map(city => city.name).join(' / '),
     attribution: network.attribution,
+    coordinateTableUrl: network.coordinateTable?.url ?? null,
   });
 }
 
@@ -33,7 +37,11 @@ export const applicationAssets: AssetManifest = resolveAssetManifest(inputAssets
 export type InputLoader = (signal: AbortSignal) => Promise<InputOverview>;
 
 /** 按资产声明的来源选择解码器；真实/模拟两条路径互不放宽。 */
-export function decoderFor(sourceKind: AssetSourceKind): (text: string, sha256: string) => Promise<{ network: TransitNetwork }> {
+export function decoderFor(sourceKind: AssetSourceKind): (
+  text: string,
+  sha256: string,
+  coordinates?: { readonly text: string; readonly sha256: string },
+) => Promise<{ network: TransitNetwork }> {
   return sourceKind === 'simulated' ? decodeReducedEnvelope : decodeApplicationEnvelope;
 }
 
@@ -55,7 +63,15 @@ export function createInputLoader(
     const response = await fetchInput(`${import.meta.env.BASE_URL}${asset.url}`, { signal, cache: 'no-cache' });
     if (!response.ok) throw missingAssetFailure('E_NETWORK', 'E_NETWORK');
     const text = await response.text();
-    const { network } = await decoderFor(asset.sourceKind)(text, asset.sha256);
+    // 坐标表是独立资产；封套没有声明它时保持缺坐标（例如旧数据或测试夹具）。
+    const reference = coordinateReferenceOf(text);
+    let coordinates: { text: string; sha256: string } | undefined;
+    if (reference !== null) {
+      const table = await fetchInput(`${import.meta.env.BASE_URL}${reference.url}`, { signal, cache: 'no-cache' });
+      if (!table.ok) throw missingAssetFailure('E_ASSET_MISSING', 'E_ASSET_MISSING');
+      coordinates = { text: await table.text(), sha256: reference.sha256 };
+    }
+    const { network } = await decoderFor(asset.sourceKind)(text, asset.sha256, coordinates);
     signal.throwIfAborted();
     return toOverview(network);
   };

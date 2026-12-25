@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 进阶录入面板：只负责渲染与转发事件，链的状态机在 ./useChainEditor。
+ * 乘车记录面板：只负责渲染与转发事件，链的状态机在 ./useChainEditor。
  *
  * 契约：日期与径路由本页日期和链决定，多径路目标只列出不猜选，待处理项不计数、
  * 不抛错地整条展示。保存/删除都交给会话层，面板不碰存储。
@@ -10,7 +10,8 @@ import { computed, nextTick, ref } from 'vue';
 import type { Leg, ServiceCandidate } from './chain';
 import type { DirectionOption } from './directionOptions';
 import type { AdvancedRecordInput, PendingItem } from './panelTypes';
-import type { VehicleDetails } from '../../../../packages/application/records.mjs';
+import type { RideDetails, VehicleDetails } from '../../../../packages/application/records.mjs';
+import type { ThroughServicePair } from '../../../../packages/application/topology-mapping.mjs';
 import SearchSelect from '../components/SearchSelect.vue';
 import ChainTrail from './ChainTrail.vue';
 import PathTargets from './PathTargets.vue';
@@ -24,11 +25,11 @@ const props = defineProps<{
   onDate: string;
   services: readonly ServiceCandidate[];
   pending: readonly PendingItem[];
-  saved?: { recordId: string; message: string } | null;
+  saved?: { recordId: string; message: string; occurredOn?: string } | null;
   saveError?: string;
   vehicleFeedback?: { ok: boolean; message: string } | null;
   disabled?: boolean;
-  throughServicePairs?: readonly (readonly [string, string])[];
+  throughServicePairs?: readonly ThroughServicePair[];
 }>();
 const emit = defineEmits<{
   start: [stationId: string];
@@ -36,7 +37,7 @@ const emit = defineEmits<{
   rollback: [];
   save: [recordInput: AdvancedRecordInput];
   delete: [record: { layer: 'basic' | 'advanced'; recordId: string }];
-  vehicle: [recordId: string, details: VehicleDetails];
+  vehicle: [recordId: string, details: VehicleDetails, rideDetails?: RideDetails];
   restart: [];
 }>();
 const root = ref<HTMLElement | null>(null);
@@ -55,7 +56,7 @@ const editor = useChainEditor(props, {
 
 const {
   originId, draft, paths, choices, directions, direction, legDirections, error, notice,
-  stations, availableServices, summary, endStationName, busy, canSave, stepLabel,
+  stations, availableServices, summary, endStationName, busy, canSave, endIsPassenger, stepLabel,
   chooseOrigin, chooseService, chooseDirection, chooseContinuation, pickTarget, back, save, remove,
   clearOrigin, clearLine, stationName,
 } = editor;
@@ -72,7 +73,7 @@ function directionAria(option: DirectionOption): string {
 /** 「已选线路」卡片：线路名追加方向标签（如「11 号线 · 外环」）；方向只是界面状态，不进记录。 */
 function legLineLabel(leg: Leg, index: number): string {
   const label = props.services.find(service => service.serviceLineId === leg.serviceLineId)?.label
-    ?? leg.serviceLineId;
+    ?? '未知线路';
   const directionLabel = legDirections.value[index]?.label ?? null;
   return directionLabel ? `${label} · ${directionLabel}` : label;
 }
@@ -89,12 +90,12 @@ const continuationNote = computed(() => ((choices.value?.services ?? [])
 
 <template>
   <section ref="root" class="adv" :aria-labelledby="saved ? 'adv-saved' : 'adv-title'" :aria-busy="busy ? 'true' : 'false'">
-    <SavedPrompt v-if="saved" :saved="saved" :disabled="busy" :feedback="vehicleFeedback"
-      @vehicle="(id, details) => emit('vehicle', id, details)"
+    <SavedPrompt v-if="saved" :saved="saved" :occurred-on="saved.occurredOn ?? props.onDate" :disabled="busy" :feedback="vehicleFeedback"
+      @vehicle="(id, details, ride) => ride !== undefined ? emit('vehicle', id, details, ride) : emit('vehicle', id, details)"
       @restart="focusAfter(() => { clearOrigin(); emit('restart'); }, '#adv-origin')" />
     <template v-else>
     <div class="section-head">
-      <h2 id="adv-title"><span class="step-num" aria-hidden="true">1</span>进阶记录（多段链式）</h2>
+      <h2 id="adv-title"><span class="step-num" aria-hidden="true">1</span>乘车记录（多段链式）</h2>
       <p class="note">已保存记录的日期与径路不能直接修改；需要更正时请删除后重新录入。</p>
     </div>
 
@@ -104,7 +105,8 @@ const continuationNote = computed(() => ((choices.value?.services ?? [])
       <span class="badge">乘车日期 {{ props.onDate }} · 只读</span>
     </div>
     <p id="adv-date-note" class="note">日期取自本页乘车日期；链的每一段都固定在该日期，保存后不能直接修改。</p>
-    <p class="step" role="status" aria-live="polite">当前步骤：{{ stepLabel }}</p>
+    <p class="step" role="status" aria-live="polite">当前步骤：{{ stepLabel || '载入中…' }}</p>
+    <p v-if="draft && draft.legs.length > 0 && !endIsPassenger" class="warn" role="alert">当前到达站不办理客运，不能在这里终到；请继续接续或回退一段。</p>
 
     <template v-if="draft">
       <section v-if="draft.legs.length === 0" class="block" aria-labelledby="adv-line-title">
@@ -112,7 +114,7 @@ const continuationNote = computed(() => ((choices.value?.services ?? [])
         <p v-if="availableServices.length === 0" class="empty">该站在当日没有可用运营线路；请换起点或先核对日期。</p>
         <SearchSelect v-else id="adv-service" label="首段线路" :model-value="paths?.service.serviceLineId ?? directions?.service.serviceLineId ?? ''"
           :options="availableServices.map(service => ({ id: service.serviceLineId, label: service.label, description: service.lineNames.join(' / ') }))"
-          :disabled="busy" :clearable="false" @search="clearLine" @update:model-value="id => { const service = availableServices.find(row => row.serviceLineId === id); if (service) chooseService(service); }" />
+          :disabled="busy" :clearable="false" @search="clearLine" @update:model-value="id => { const service = availableServices.find(row => row.serviceLineId === id); if (service) focusAfter(() => chooseService(service), '#adv-target, #adv-direction input'); }" />
       </section>
 
       <ol v-if="draft.legs.length" class="selected-legs" aria-label="已选乘车段">
@@ -164,7 +166,7 @@ const continuationNote = computed(() => ((choices.value?.services ?? [])
                 ? `${choice.service.label} · ${choice.directionLabel}`
                 : choice.service.label,
             }))"
-            :disabled="busy" :clearable="false" @update:model-value="id => { const choice = choices?.services.find(row => row.service.serviceLineId === id); if (choice) chooseContinuation(choice.service); }" />
+            :disabled="busy" :clearable="false" @update:model-value="id => { const choice = choices?.services.find(row => row.service.serviceLineId === id); if (choice) focusAfter(() => chooseContinuation(choice.service), '#adv-target, #adv-direction input'); }" />
         </section>
       </template>
 

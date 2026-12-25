@@ -84,13 +84,15 @@ describe('未选查找方式时提示可被读到（B 组）', () => {
 });
 
 describe('多条记录的删除按钮可区分（C 组）', () => {
-  test('可访问名带端点与日期，视觉文案仍是「删除」', () => {
+  test('可访问名带端点与日期，视觉文案仍是「删除」', async () => {
     const record = (id: string, fromStationId: string, toStationId: string, occurredOn: string) =>
       ({ id, occurredOn, fromStationId, toStationId, note: '', vehicle: '' });
     const wrapper = track(mount(SavedRecordsPanel, { props: {
       network: fixtureNetwork(),
       facts: { basic: [record('r1', 'A', 'B', '2026-10-30'), record('r2', 'C', 'D', '2026-10-31')], advanced: [] },
     } }));
+    // 查看记录页默认展示乘车记录，先切到补录层再找基础记录行。
+    await wrapper.findAll('.layers button').find(button => button.text() === '补录')!.trigger('click');
     const deletes = wrapper.findAll('button').filter(button => button.text() === '删除');
     expect(deletes).toHaveLength(2);
     const names = deletes.map(button => button.attributes('aria-label'));

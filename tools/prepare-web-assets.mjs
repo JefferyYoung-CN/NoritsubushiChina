@@ -21,6 +21,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decodeApplicationEnvelope } from '../packages/application/development-input.mjs';
 import { decodeReducedEnvelope } from '../packages/application/reduced-input.mjs';
+import { buildCoordinateTable, coordinateRowsOf } from '../packages/application/coordinate-table.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const publicDirectory = resolve(root, 'apps/web/public/application-input');
@@ -64,6 +65,8 @@ async function optionalText(name) {
   }
 }
 
+const coordinateNames = new Set();
+
 /** Decode one envelope and stage its published file; returns the asset row. */
 async function publish(text) {
   let parsed;
@@ -76,11 +79,49 @@ async function publish(text) {
   if (kind === undefined) {
     throw new Error(`Unsupported envelope schema_version: ${String(parsed.schema_version)}`);
   }
-  const sha256 = digest(text);
-  const { network } = await kind.decode(text, sha256);
+  let publishedText = text;
+  let coordinateTableInput;
+  let coordinatesName;
+  const reader = JSON.parse(parsed.reader);
+  const use = parsed.dataUse === undefined
+    ? JSON.parse(parsed.sourceUse).inherited_base_data_use : JSON.parse(parsed.dataUse);
+  // Synthetic demo coordinates retain their own license. The separate table
+  // contract admits OSM data only, so the demo keeps its embedded coordinates.
+  const syntheticDemo = kind.sourceKind === 'simulated' && use.license?.name === 'Demo-Only-1.0'
+    && ['demo-generator', 'showcase-generator'].includes(use.coordinates?.provider);
+  if (!syntheticDemo && reader.entities?.stations?.some(station => 'lat' in station || 'lng' in station)) {
+    // Verify the original archive digests before declaring a derived reader.
+    await kind.decode(text, digest(text));
+    const manifest = JSON.parse(parsed.manifest);
+    const table = buildCoordinateTable({ snapshotId: manifest.snapshot_id,
+      coordinateSystem: use.coordinates.coordinate_system, provider: use.coordinates.provider,
+      attribution: use.attribution.text, license: use.license, stations: coordinateRowsOf(reader) });
+    for (const station of reader.entities.stations) {
+      delete station.lat;
+      delete station.lng;
+    }
+    const readerText = JSON.stringify(reader);
+    const coordinatesText = `${JSON.stringify(table, null, 2)}\n`;
+    const coordinatesSha = digest(coordinatesText);
+    coordinatesName = `${kind.sourceKind === 'simulated' ? 'reduced-' : ''}coordinates-${coordinatesSha}.json`;
+    coordinateTableInput = { text: coordinatesText, sha256: coordinatesSha };
+    publishedText = JSON.stringify({ ...parsed, reader: readerText, derived: {
+      'reader-payload.json': { bytes: Buffer.byteLength(readerText, 'utf8'), sha256: digest(readerText) },
+      coordinates: { url: `application-input/${coordinatesName}`,
+        bytes: Buffer.byteLength(coordinatesText, 'utf8'), sha256: coordinatesSha },
+    } });
+  }
+  const sha256 = digest(publishedText);
+  const { network } = await kind.decode(publishedText, sha256, coordinateTableInput);
+  if (coordinateTableInput !== undefined) {
+    const coordinatesStaging = join(publicDirectory, `${coordinatesName}.tmp`);
+    await writeFile(coordinatesStaging, coordinateTableInput.text);
+    await rename(coordinatesStaging, join(publicDirectory, coordinatesName));
+    coordinateNames.add(coordinatesName);
+  }
   const name = `${kind.filePrefix}-${sha256}.json`;
   const staging = join(publicDirectory, `${name}.tmp`);
-  await writeFile(staging, text);
+  await writeFile(staging, publishedText);
   await rename(staging, join(publicDirectory, name));
   return { url: `application-input/${name}`, sha256, sourceKind: kind.sourceKind, snapshotId: network.snapshotId };
 }
@@ -121,11 +162,11 @@ await writeFile(reviewedStaging, reviewedSource);
 await rename(assetsStaging, join(generatedDirectory, 'input-asset.ts'));
 await rename(reviewedStaging, join(generatedDirectory, 'reviewed-mapping.ts'));
 
-// Remove only envelope files this generator owns; anything else in the
+// Remove only envelope and coordinate files this generator owns; anything else in the
 // published directory is left alone.
-const keep = new Set(assets.map(asset => asset.url.split('/').at(-1)));
+const keep = new Set([...assets.map(asset => asset.url.split('/').at(-1)), ...coordinateNames]);
 for (const name of await readdir(publicDirectory)) {
-  if ((/^envelope-[a-f0-9]{64}\.json$/.test(name) || /^reduced-[a-f0-9]{64}\.json$/.test(name)) && !keep.has(name)) {
+  if (/^(?:envelope|reduced|coordinates|reduced-coordinates)-[a-f0-9]{64}\.json$/.test(name) && !keep.has(name)) {
     const path = join(publicDirectory, name);
     if ((await lstat(path)).isFile()) await rm(path);
   }

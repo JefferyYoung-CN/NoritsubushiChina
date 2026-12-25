@@ -15,12 +15,16 @@ export interface ViewEntry {
   readonly needs: 'network' | 'workspace' | 'workspace+trip';
 }
 
+/**
+ * 导航固定五个视图，顺序即键盘左右切换顺序（「乘车记录」为首屏主视图）。
+ * 「补录」（原基础记录）保留原职责，只降低视觉优先级，入口不隐藏、不随构建环境变化。
+ */
 export const VIEWS: readonly ViewEntry[] = Object.freeze([
-  Object.freeze({ id: 'records' as const, label: '基础记录', needs: 'workspace' as const }),
-  Object.freeze({ id: 'saved' as const, label: '已保存', needs: 'workspace' as const }),
+  Object.freeze({ id: 'advanced' as const, label: '乘车记录', needs: 'workspace' as const }),
+  Object.freeze({ id: 'saved' as const, label: '查看记录', needs: 'workspace' as const }),
   Object.freeze({ id: 'stats' as const, label: '统计', needs: 'workspace' as const }),
-  Object.freeze({ id: 'backup' as const, label: '备份', needs: 'workspace' as const }),
-  Object.freeze({ id: 'advanced' as const, label: '进阶', needs: 'workspace' as const }),
+  Object.freeze({ id: 'records' as const, label: '补录', needs: 'workspace' as const }),
+  Object.freeze({ id: 'backup' as const, label: '数据管理', needs: 'workspace' as const }),
 ]);
 
 export const EARLIEST_DATE = '1997-01-01';
@@ -29,7 +33,7 @@ export function isActiveView(value: unknown): value is ActiveView {
   return typeof value === 'string' && VIEWS.some(view => view.id === value);
 }
 
-/** 键盘左右切换与 roving tabindex 共用：越界回绕，未知值从记录页起算。 */
+/** 键盘左右切换与 roving tabindex 共用：越界回绕，未知值按首屏视图起算。 */
 export function stepView(current: ActiveView, delta: number): ActiveView {
   const index = VIEWS.findIndex(view => view.id === current);
   const start = index < 0 ? 0 : index;
@@ -38,7 +42,7 @@ export function stepView(current: ActiveView, delta: number): ActiveView {
 }
 
 export function viewLabel(view: ActiveView): string {
-  return VIEWS.find(row => row.id === view)?.label ?? '记录';
+  return VIEWS.find(row => row.id === view)?.label ?? VIEWS[0]!.label;
 }
 
 export interface ViewAvailability {
@@ -77,7 +81,7 @@ export function viewAvailability(
 }
 
 /**
- * 日期边界：不早于 1997-01-01，不晚于快照的业务知识截止日（已验证范围）。
+ * 日期边界：不早于 1997-01-01，不晚于快照的业务知识截止日。
  * 越界时夹到边界并给出说明，绝不让统计去猜未来数据。
  */
 export function clampDate(onDate: string, network: Pick<TransitNetwork, 'knowledgeThrough'> | null): string {
@@ -171,7 +175,7 @@ export function sourceLabel(sourceKind: string): string {
 }
 
 export interface EnvelopeNoticeInput {
-  /** 当前封套的来源类别；只有模拟（重建）封套需要额外提示。 */
+  readonly preview?: TransitNetwork['sourceUse']['preview'];
   readonly sourceKind: string;
   readonly snapshotId: string;
   /** 用户当前查看的业务日期。 */
@@ -181,12 +185,13 @@ export interface EnvelopeNoticeInput {
 }
 
 /**
- * 「这页数据从哪来、覆盖你查的日期没有」——模拟（重建）封套的固定提示。
- * 真实封套沿用面板里的来源标签，返回 null，不重复堆叠文案。
+ * 真实封套仅在选中日期落在局部复核期时显示限制，历史日期不受影响。
  * 覆盖窗口两端都是含端日；窗口外仍可能停留在旧快照上，所以提示必须自己说清。
  */
 export function envelopeNotice(input: EnvelopeNoticeInput): string | null {
-  if (input.sourceKind !== 'simulated') return null;
+  if (input.sourceKind !== 'simulated') {
+    return input.preview && input.onDate > input.preview.after ? input.preview.message : null;
+  }
   const snapshotId = input.snapshotId || '未知快照';
   const date = input.onDate || '所选日期';
   const coverage = input.coverage;

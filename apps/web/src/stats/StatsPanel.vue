@@ -115,7 +115,7 @@ watch(() => props.calculation.kind, kind => {
       </span>
     </div>
     <p v-if="dimension !== 'area'" class="subtitle">
-      各组按物理区间独立去重，共用区间可出现在多组，不能将分组合计当作全网合计。已乘坐车站只由进阶记录贡献（出发站与到达站各计一次），基础记录只贡献区间完乘。
+      各组按物理区间独立去重，共用区间可出现在多组，不能将分组合计当作全网合计。已乘坐车站只由乘车记录贡献（出发站与到达站各计一次），补录记录只贡献区间完乘。
     </p>
     <div v-if="rows.length > 0" class="table-scroll" role="region" tabindex="0"
       aria-label="已乘坐统计表（可用方向键横向滚动查看完整内容）">

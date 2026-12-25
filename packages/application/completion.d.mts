@@ -2,6 +2,7 @@ import type { TransitNetwork } from './reader.mjs';
 import type { MappedFact, PendingFact } from './topology-mapping.mjs';
 import type { RecordFacts } from './records.mjs';
 import type { StoragePort } from './idb-storage.mjs';
+export const COMPLETION_ALGORITHM_VERSION: string;
 export interface StatMeasure {
   readonly sectionCount: number; readonly lengthMetres: number | null;
   readonly statisticsBasis: 'metres' | 'sections' | 'unavailable';

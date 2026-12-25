@@ -35,8 +35,9 @@
  * record.sectionIds 的直接累加，pending 直接并入 completion 的 pending 数组。completion
  * 的 accumulate 取最早日期，因此合并组内每条事实都携带组内最晚日期即可保证最终最早日期正确。
  */
-import { active, array, day, freeze, independent, object, requireValue, text } from './validation.mjs';
-import { buildDateView, sectionStatus } from './date-view.mjs';
+import { active, array, day, fields, freeze, independent, object, requireValue, text } from './validation.mjs';
+import { buildDateView, closureForSection, passengerEndpointsAvailable, sectionAvailableForRide } from './date-view.mjs';
+import { indexSectionMappings, stationInsertions } from './station-insertion.mjs';
 
 /**
  * 五类待处理原因：不是错误码，不计入统计结果。
@@ -54,20 +55,20 @@ export const PENDING_REASONS = freeze([
 
 const LAYERS = ['basic', 'advanced'];
 
-function sectionIds(value, path) {
+function sectionIds(value, path, allowDuplicateSections) {
   const rows = array(value, path, 10000);
   requireValue(rows.length > 0, 'E_FIELDS', path, 'At least one section is required');
   const seen = new Set();
   const result = rows.map((row, index) => {
     const id = text(row, `${path}[${index}]`, 500);
-    requireValue(!seen.has(id), 'E_DUPLICATE', `${path}[${index}]`, 'Duplicate section identity');
+    requireValue(allowDuplicateSections || !seen.has(id), 'E_DUPLICATE', `${path}[${index}]`, 'Duplicate section identity');
     seen.add(id);
     return id;
   });
   return result;
 }
 
-function decodeRecord(row, path) {
+function decodeRecord(row, path, layer) {
   object(row, path);
   const serviceLineIds = array(row.serviceLineIds, `${path}.serviceLineIds`, 100)
     .map((id, index) => text(id, `${path}.serviceLineIds[${index}]`, 500));
@@ -82,17 +83,61 @@ function decodeRecord(row, path) {
     toStationId: text(row.toStationId, `${path}.toStationId`, 500),
     serviceLineIds,
     ...(physicalLineId ? { physicalLineId } : {}),
-    sectionIds: sectionIds(row.sectionIds, `${path}.sectionIds`),
+    sectionIds: sectionIds(row.sectionIds, `${path}.sectionIds`, layer === 'advanced'),
   };
 }
 
-/** 线路对按无序比较，方向和先后都不敏感（只按线路对维护）。 */
+/** 线路对按无序比较，方向和先后都不敏感。 */
 function pairKey(left, right) {
   return left < right ? `${left}\u0000${right}` : `${right}\u0000${left}`;
 }
 
+function normalizePairIds(raw, path) {
+  const pair = array(raw, path, 2).map((id, at) => text(id, `${path}[${at}]`, 500));
+  requireValue(pair.length === 2, 'E_FIELDS', path, 'A through service pair needs exactly two service lines');
+  requireValue(pair[0] !== pair[1], 'E_FIELDS', path, 'A through service pair needs two distinct service lines');
+  return [pair[0], pair[1]];
+}
+
+/**
+ * 规范化直通线路对：兼容裸 `[a, b]` 与带可选前闭后开日期窗的对象 `{ services, validFrom, validTo }`。
+ */
+export function normalizeThroughPair(raw, path = 'mapping.reviewed.throughServicePair') {
+  if (Array.isArray(raw)) {
+    return { services: normalizePairIds(raw, path), validFrom: null, validTo: null };
+  }
+  fields(raw, ['services'], ['validFrom', 'validTo'], path);
+  const services = normalizePairIds(raw.services, `${path}.services`);
+  const validFrom = raw.validFrom === undefined || raw.validFrom === null
+    ? null
+    : day(raw.validFrom, `${path}.validFrom`);
+  const validTo = raw.validTo === undefined || raw.validTo === null
+    ? null
+    : day(raw.validTo, `${path}.validTo`);
+  if (validFrom !== null && validTo !== null) {
+    requireValue(validFrom < validTo, 'E_DATE', path, 'Empty or reversed through service period');
+  }
+  return { services, validFrom, validTo };
+}
+
+/** 判断直通线路对在指定业务日期（YYYY-MM-DD）是否有效，采用前闭后开 `[validFrom, validTo)`。 */
+export function throughPairActive(raw, onDate) {
+  const normalized = normalizeThroughPair(raw);
+  const targetDate = day(onDate, 'throughPair.onDate');
+  return (normalized.validFrom === null || normalized.validFrom <= targetDate) &&
+    (normalized.validTo === null || targetDate < normalized.validTo);
+}
+
+function hasActiveThroughPair(pairsMap, left, right, occurredOn) {
+  const windows = pairsMap.get(pairKey(left, right));
+  if (!windows) return false;
+  return windows.some(w =>
+    (w.validFrom === null || w.validFrom <= occurredOn) &&
+    (w.validTo === null || occurredOn < w.validTo));
+}
+
 function decodeReviewed(reviewed) {
-  const result = { snapshots: new Set(), splits: new Map(), pairs: new Set() };
+  const result = { snapshots: new Set(), splits: new Map(), pairs: new Map() };
   if (reviewed === undefined || reviewed === null) return result;
   object(reviewed, 'mapping.reviewed');
   for (const [index, raw] of array(reviewed.snapshots ?? [], 'mapping.reviewed.snapshots', 1000).entries()) {
@@ -110,32 +155,40 @@ function decodeReviewed(reviewed) {
   }
   for (const [index, raw] of array(reviewed.throughServicePairs ?? [], 'mapping.reviewed.throughServicePairs', 1000).entries()) {
     const path = `mapping.reviewed.throughServicePairs[${index}]`;
-    const pair = array(raw, path, 2).map((id, at) => text(id, `${path}[${at}]`, 500));
-    requireValue(pair.length === 2, 'E_FIELDS', path, 'A through service pair needs exactly two service lines');
-    result.pairs.add(pairKey(pair[0], pair[1]));
+    const normalized = normalizeThroughPair(raw, path);
+    const key = pairKey(normalized.services[0], normalized.services[1]);
+    const windows = result.pairs.get(key) ?? [];
+    windows.push({ validFrom: normalized.validFrom, validTo: normalized.validTo });
+    result.pairs.set(key, windows);
   }
   return result;
 }
 
 /**
- * 从快照构建只读索引。映射表是「区间已被更替」的唯一依据；区间 ID 与时期在复核转换中
- * 保持不变，因此同一快照内的历史区间按引用直接命中，旧快照身份按映射表改写。
+ * 从快照构建本次统计的映射索引。每个原区间对应一个有序目标列表，null 表示无法可靠对应。
+ * 只有明确的原路增站事件可给出两个目标，不能从邻接关系推断。
  */
-function buildTopology(network) {
-  const sections = new Map();
-  for (const row of network.sections) {
-    sections.set(row.id, { id: row.id, fromStationId: row.fromStationId, toStationId: row.toStationId });
-  }
-  const stations = new Set(network.stations.map(row => row.id));
-  const oldToNew = new Map();
-  const newToOlds = new Map();
-  for (const row of network.mappings ?? []) {
-    const targets = oldToNew.get(row.oldSectionId) ?? new Set();
-    targets.add(row.newSectionId);
-    oldToNew.set(row.oldSectionId, targets);
-    const olds = newToOlds.get(row.newSectionId) ?? new Set();
-    olds.add(row.oldSectionId);
-    newToOlds.set(row.newSectionId, olds);
+function buildTopology(network, onDate) {
+  const index = indexSectionMappings(network);
+  const { sections, stations, bySource, newToOlds, events } = index;
+  const insertions = stationInsertions(index, onDate);
+  const targetsBySource = new Map();
+  for (const [id, section] of sections) {
+    const rows = bySource.get(id);
+    if (insertions.has(id)) {
+      // 未来的映射缺件不影响仍在使用的旧段；子段已提前启用时不能忽略新旧重叠。
+      const historical = active(section, onDate) && !rows?.some(row => sections.get(row.newSectionId)?.from <= onDate);
+      targetsBySource.set(id, historical ? [id] : insertions.get(id));
+    } else if (rows) {
+      // 不能先按目标去重，否则残缺或混用事件的一拆二会伪装成一对一。
+      const event = events.get(rows[0].eventId);
+      const targetId = rows[0].newSectionId;
+      targetsBySource.set(id, event && rows.length === 1 && sections.has(targetId) ? [targetId] : null);
+    } else {
+      // 到期且缺映射的旧段不能作为当前区间计入；显式废线按停运前拓扑单独统计。
+      const expired = section.until !== null && section.until <= onDate;
+      targetsBySource.set(id, expired && !closureForSection(section, network, onDate) ? null : [id]);
+    }
   }
   // 多旧→一新的合并组；1:1 映射不构成合并组，直接按单条目标改写。
   const groups = new Map();
@@ -144,27 +197,15 @@ function buildTopology(network) {
     if (olds.size < 2 || !sections.has(targetId)) continue;
     const group = freeze({ targetId, olds: [...olds] });
     groups.set(targetId, group);
-    for (const old of olds) groupOfOld.set(old, group);
+    // 增站旧段按自身日期处理，不参与合并；争用其子段的组也不能算作已完整覆盖。
+    for (const old of olds) if (!insertions.has(old)) groupOfOld.set(old, group);
   }
-  return { snapshotId: network.snapshotId, sections, stations, oldToNew, groups, groupOfOld };
-}
-
-/** 单区间映射：映射表优先于同 ID 命中（派生结果一律使用当前身份）。 */
-function mapSectionId(sectionId, topology) {
-  const targets = topology.oldToNew.get(sectionId);
-  if (targets) {
-    if (targets.size !== 1) return { reason: 'topology-mapping-required' };
-    const [targetId] = targets;
-    if (!topology.sections.has(targetId)) return { reason: 'topology-mapping-required' };
-    return { sectionId: targetId };
-  }
-  if (topology.sections.has(sectionId)) return { sectionId };
-  return { reason: 'topology-mapping-required' };
+  return { snapshotId: network.snapshotId, sections, stations, targetsBySource, groups, groupOfOld };
 }
 
 /**
  * 站身份解析：当前快照中存在的站按引用命中；不存在时只在已复核拆分表登记过、且当前区间
- * 端点能唯一定位一个目标时才映射（历史办客期）。上下文不足或仍有
+ * 端点能唯一定位一个目标时才映射。上下文不足或仍有
  * 多个目标时返回失败，绝不在同名站之间猜测。
  */
 function stationIdentity(stationId, section, topology, reviewed) {
@@ -186,7 +227,7 @@ function touchesStation(section, stationId) {
 }
 
 /** 评估单条事实：返回可映射候选，或五类原因之一。 */
-function evaluate(record, topology, reviewed, network) {
+function evaluate(record, layer, topology, reviewed, network) {
   const crossSnapshot = record.networkSnapshotId !== topology.snapshotId;
   if (crossSnapshot && !reviewed.snapshots.has(record.networkSnapshotId)) {
     return { reason: 'snapshot-mapping-required' };
@@ -197,20 +238,16 @@ function evaluate(record, topology, reviewed, network) {
   // 因此本检查必须保留：删掉它等于把跨服务的畸形记录静默当作合法直通。
   if (record.serviceLineIds.length > 1) {
     for (let index = 1; index < record.serviceLineIds.length; index += 1) {
-      if (!reviewed.pairs.has(pairKey(record.serviceLineIds[index - 1], record.serviceLineIds[index]))) {
+      if (!hasActiveThroughPair(reviewed.pairs, record.serviceLineIds[index - 1], record.serviceLineIds[index], record.occurredOn)) {
         return { reason: 'through-service-mapping-required' };
       }
     }
   }
-  const mappedIds = [];
-  for (const sectionId of record.sectionIds) {
-    const mapped = mapSectionId(sectionId, topology);
-    if (mapped.reason) return mapped;
-    mappedIds.push(mapped.sectionId);
-  }
   // 几何一律取自记录的原始区间行：复核转换保持区间 ID 与时期、只改写站引用，
-  // 合并组的原始行才保留记录当时的真实站端点；当前身份另由 mappedIds 给出。
-  const path = record.sectionIds.map((id, index) => topology.sections.get(id) ?? topology.sections.get(mappedIds[index]));
+  // 合并组的原始行才保留记录当时的真实站端点；每步映射可以展开，但不能改变原径路的下标。
+  const path = record.sectionIds.map(id => topology.sections.get(id));
+  if (path.some(row => !row)) return { reason: 'topology-mapping-required' };
+  const targetsByStep = [];
   const from = stationIdentity(record.fromStationId, path[0], topology, reviewed);
   const to = stationIdentity(record.toStationId, path[path.length - 1], topology, reviewed);
   if (from.reason || to.reason) return { reason: crossSnapshot ? 'snapshot-mapping-required' : 'topology-mapping-required' };
@@ -222,19 +259,24 @@ function evaluate(record, topology, reviewed, network) {
   const date = record.occurredOn;
   const services = record.serviceLineIds.map(id => network.services.find(row => row.id === id));
   if (services.some(service => !service || !active(service, date))) return { reason: 'path-mapping-required' };
-  const passenger = id => network.passengerPeriods.some(row => row.stationId === id && row.kind === 'passenger' && active(row, date));
-  if (!passenger(from.stationId) || !passenger(to.stationId)) return { reason: 'path-mapping-required' };
+  // 补录可能因扣除已记区间而拆段；端点需有车站历史，但并不证明当日有人上下车。
+  if (layer === 'advanced' ? !passengerEndpointsAvailable(network, {
+    occurredOn: date, serviceLineIds: record.serviceLineIds, fromStationId: from.stationId, toStationId: to.stationId,
+  }) : ![from.stationId, to.stationId].every(id => network.passengerPeriods.some(row => row.stationId === id))) {
+    return { reason: 'path-mapping-required' };
+  }
   const usedServices = new Set();
   let cursor = from.stationId;
   let lastService = -1;
-  for (const id of record.sectionIds) {
-    const section = network.sections.find(row => row.id === id);
-    const line = section && network.lines.find(row => row.id === section.lineId);
-    if (!section || !line || !active(section, date) || !active(line, date) || sectionStatus(section, network, date).status !== 'operated') {
-      return { reason: 'path-mapping-required' };
-    }
+  for (const section of path) {
+    const id = section.id;
+    if (!sectionAvailableForRide(section, network, date)) return { reason: 'path-mapping-required' };
     if (record.physicalLineId && section.lineId !== record.physicalLineId) return { reason: 'path-mapping-required' };
     if (!touchesStation(section, cursor)) return { reason: 'path-mapping-required' };
+    const targets = topology.targetsBySource.get(id);
+    if (!targets) return { reason: 'topology-mapping-required' };
+    // 以这一次经过旧段时的入口定向，不能用整趟行程的起点或就地反转共享索引。
+    targetsByStep.push(targets.length === 2 && section.toStationId === cursor ? [targets[1], targets[0]] : targets);
     cursor = section.fromStationId === cursor ? section.toStationId : section.fromStationId;
     const available = record.serviceLineIds.map((serviceId, index) => ({ serviceId, index })).filter(({ serviceId, index }) =>
       index >= lastService && network.memberships.some(row => row.serviceId === serviceId && row.sectionId === id && active(row, date)));
@@ -277,7 +319,7 @@ function evaluate(record, topology, reviewed, network) {
     const { indexes } = entry;
     if (indexes[indexes.length - 1] - indexes[0] + 1 !== indexes.length) return { reason: 'path-mapping-required' };
   }
-  return { record, mappedIds, fromStationId: from.stationId, toStationId: to.stationId, touched };
+  return { record, targetsByStep, fromStationId: from.stationId, toStationId: to.stationId, touched };
 }
 
 /**
@@ -292,7 +334,7 @@ export function mapRecordFacts(input = {}) {
   const network = object(input.network, 'mapping.network');
   requireValue(typeof network.snapshotId === 'string' && Array.isArray(network.stations) &&
     Array.isArray(network.sections), 'E_FORMAT', 'mapping.network', 'Expected a decoded transit snapshot');
-  const topology = buildTopology(network);
+  const topology = buildTopology(network, input.onDate);
   const reviewed = decodeReviewed(input.reviewed);
   const identities = new Set();
   const records = [];
@@ -300,7 +342,7 @@ export function mapRecordFacts(input = {}) {
     const rows = array(facts[layer] ?? [], `mapping.facts.${layer}`, 10000);
     for (const [index, row] of rows.entries()) {
       const path = `mapping.facts.${layer}[${index}]`;
-      const record = decodeRecord(row, path);
+      const record = decodeRecord(row, path, layer);
       requireValue(layer === 'basic' || !record.physicalLineId, 'E_FIELDS', path, 'Advanced records require service paths');
       requireValue(!identities.has(record.id), 'E_DUPLICATE', `${path}.id`, 'Duplicate record identity');
       identities.add(record.id);
@@ -313,7 +355,7 @@ export function mapRecordFacts(input = {}) {
     const candidates = [];
     for (const { layer: owner, record } of records) {
       if (owner !== layer || record.occurredOn > input.onDate) continue;
-      const result = evaluate(record, topology, reviewed, network);
+      const result = evaluate(record, layer, topology, reviewed, network);
       if (result.reason) pending.push({ recordId: record.id, layer, reason: result.reason });
       else candidates.push(result);
     }
@@ -344,7 +386,9 @@ export function mapRecordFacts(input = {}) {
       for (const [index, old] of candidate.record.sectionIds.entries()) {
         const group = topology.groupOfOld.get(old);
         if (!group) {
-          sections.push({ sectionId: candidate.mappedIds[index], completedOn: candidate.record.occurredOn });
+          for (const sectionId of candidate.targetsByStep[index]) {
+            sections.push({ sectionId, completedOn: candidate.record.occurredOn });
+          }
           continue;
         }
         // 合并区间只输出一次，完乘日期取组内最晚日期（各旧记录各自携带同一最晚日期）。

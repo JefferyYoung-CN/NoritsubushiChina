@@ -14,20 +14,21 @@ const K = { knowledgeThrough: '2030-12-31' };
 const open = { hasNetwork: true, workspaceOpen: true, hasTrip: true };
 
 describe('五视图与键盘切换', () => {
-  test('恰好五个视图且标签唯一', () => {
-    expect(VIEWS.map(view => view.id)).toEqual(['records', 'saved', 'stats', 'backup', 'advanced']);
-    expect(VIEWS.map(view => view.label)).toEqual(['基础记录', '已保存', '统计', '备份', '进阶']);
+  test('恰好五个视图、标签唯一，且不随构建环境隐藏', () => {
+    expect(VIEWS.map(view => view.id)).toEqual(['advanced', 'saved', 'stats', 'records', 'backup']);
+    expect(VIEWS.map(view => view.label)).toEqual(['乘车记录', '查看记录', '统计', '补录', '数据管理']);
     expect(new Set(VIEWS.map(view => view.label)).size).toBe(5);
-    expect(viewLabel('advanced')).toBe('进阶');
+    expect(viewLabel('advanced')).toBe('乘车记录');
+    expect(viewLabel('records')).toBe('补录');
   });
 
-  test('左右切换越界回绕，未知当前值从记录页起算', () => {
-    expect(stepView('records', 1)).toBe('saved');
-    expect(stepView('advanced', 1)).toBe('records');
-    expect(stepView('records', -1)).toBe('advanced');
-    expect(stepView('stats', 2)).toBe('advanced');
+  test('左右切换越界回绕，未知当前值按首屏视图起算', () => {
+    expect(stepView('advanced', 1)).toBe('saved');
+    expect(stepView('records', 1)).toBe('backup');
+    expect(stepView('records', -1)).toBe('stats');
+    expect(stepView('backup', 2)).toBe('saved');
     expect(stepView('unknown' as never, 1)).toBe('saved');
-    expect(stepView('unknown' as never, 0)).toBe('records');
+    expect(stepView('unknown' as never, 0)).toBe('advanced');
   });
 
   test('isActiveView 拒绝旧视图名与非字符串', () => {
@@ -152,6 +153,14 @@ describe('封套来源提示（envelopeNotice）', () => {
     sourceKind: 'simulated', snapshotId: 'simulated-demo-0001',
     onDate: '2025-06-01', coverage: { from: '1997-01-01', to: '2025-06-01' },
   } as const;
+
+  test('年末局部复核仅在超出原覆盖期时提示，不能误称全网已核实', () => {
+    const preview = { after: '2026-10-30', message: '示例站暂定双向停靠；其他线路的年末变化尚未核实。' };
+    const selected = { ...REAL, preview, coverage: { from: '2025-06-02', to: '2026-12-31' } };
+    expect(envelopeNotice({ ...selected, onDate: '2026-10-30' })).toBeNull();
+    expect(envelopeNotice({ ...selected, onDate: '2026-10-31' })).toBe(preview.message);
+    expect(envelopeNotice({ ...selected, onDate: '2026-12-30' })).toBe(preview.message);
+  });
 
   test('真实封套不额外提示；模拟封套说清快照 id、覆盖窗口与“在范围内”', () => {
     expect(envelopeNotice(REAL)).toBeNull();

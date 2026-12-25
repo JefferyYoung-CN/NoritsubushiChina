@@ -234,7 +234,7 @@ describe('按 sourceKind 选择解码器', () => {
     const state = await loader.load();
     expect(state.kind).toBe('ready');
     expect(decodeEnvelope).toHaveBeenCalledOnce();
-    expect(decodeEnvelope).toHaveBeenCalledWith('{"ignored":true}', DIGEST);
+    expect(decodeEnvelope).toHaveBeenCalledWith('{"ignored":true}', DIGEST, undefined);
   });
 
   test('模拟来源改走 reduced 解码器，注入的真实解码器完全不参与', async () => {

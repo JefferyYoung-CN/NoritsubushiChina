@@ -1,6 +1,9 @@
 import { active, day, independent, requireValue } from './validation.mjs';
 import { decodeFacts } from './records.mjs';
-import { buildDateView, mileage, sectionStatus, statisticalSections } from './date-view.mjs';
+import { buildDateView, mileage, passengerEndpointsAvailable, sectionStatus, statisticalSections } from './date-view.mjs';
+
+// 原路增站后旧段可覆盖新两段，重算结果须与只认单个替代区间的 v1 缓存区分。
+export const COMPLETION_ALGORITHM_VERSION = 'phase1.completion.v2';
 
 function accumulate(rows, sectionIds, onDate) {
   for (const sectionId of sectionIds) {
@@ -18,7 +21,7 @@ const ERROR_REASONS = Object.freeze({
   E_MULTIPATH: 'path-mapping-required',
 });
 
-function resolve(record, network, onDate) {
+function resolve(record, layer, network, onDate) {
   if (record.networkSnapshotId !== network.snapshotId) return { reason: 'snapshot-mapping-required' };
   if (!record.physicalLineId && record.serviceLineIds.length !== 1) return { reason: 'through-service-mapping-required' };
   try {
@@ -28,6 +31,7 @@ function resolve(record, network, onDate) {
       sectionIds: record.sectionIds,
       ...(record.physicalLineId ? { physicalLineId: record.physicalLineId } : {}) });
     const path = view.normalSections.map(row => row.id);
+    if (layer === 'advanced' && !passengerEndpointsAvailable(network, record)) return { reason: 'path-mapping-required' };
     if (!view.routeAvailable || path.length !== record.sectionIds.length || path.some((id, index) => id !== record.sectionIds[index])) {
       return { reason: 'path-mapping-required' };
     }
@@ -77,7 +81,7 @@ export function calculateCompletion(input, network, onDate) {
   const mappedFacts = [], pending = [];
   for (const layer of ['basic', 'advanced']) {
     for (const record of facts[layer].filter(row => row.occurredOn <= onDate)) {
-      const mapping = resolve(record, network, onDate);
+      const mapping = resolve(record, layer, network, onDate);
       if (mapping.reason) { pending.push({ recordId: record.id, layer, reason: mapping.reason }); continue; }
       mappedFacts.push({ recordId: record.id, layer, occurredOn: record.occurredOn,
         fromStationId: record.fromStationId, toStationId: record.toStationId,
@@ -117,7 +121,7 @@ export function buildStatistics(network, completedSectionIds, completedStationId
 
 export async function recalculate(port, network, onDate, compute = calculateCompletion) {
   requireValue(network, 'E_SNAPSHOT', 'snapshot', 'No snapshot selected');
-  const token = port.beginCalculation(network.snapshotId, 'phase1.completion.v1', onDate);
+  const token = port.beginCalculation(network.snapshotId, COMPLETION_ALGORITHM_VERSION, onDate);
   try {
     await port.settled?.();
     const result = await compute(port.read().facts, network, onDate);

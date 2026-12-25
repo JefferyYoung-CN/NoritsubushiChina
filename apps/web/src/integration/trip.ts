@@ -25,7 +25,7 @@ export function tripMessage(code: string): string {
   switch (code) {
     case 'E_PATH': return '所选起终点在该日期没有可办客的完整径路。';
     case 'E_MULTIPATH': return '该日期存在多条可能径路，无法确定唯一结果。';
-    case 'E_SERVICE_ALIGN': return '该起终点不属于同一趟车（可能需要中途换乘），基础录入请分两次录入。';
+    case 'E_SERVICE_ALIGN': return '该起终点不属于同一趟车（可能需要中途换乘），补录请分两次录入。';
     case 'E_DATE': return '日期超出已验证的业务知识范围。';
     case 'E_REFERENCE': return '所选线路或车站在该日期不可用。';
     default: return '无法构建当天的乘车视图。';
@@ -79,23 +79,37 @@ export function serviceCandidates(network: TransitNetwork, onDate: string): read
     .sort((a, b) => a.label.localeCompare(b.label, 'zh-Hans-CN'));
 }
 
-/** 手动候选的副说明：城市 · 站码。只用于补充识别与检索，主文本仍是 display_label。 */
-export function stationDescription(network: TransitNetwork, stationId: string): string {
+/**
+ * 手动候选的副说明：默认「城市 · 站码」，只用于补充识别与检索，主文本仍是 display_label。
+ * 传 includeCode:false 时只留城市名（进阶页不暴露内部站码），城市缺失也不再回退城市 id。
+ */
+export function stationDescription(
+  network: TransitNetwork,
+  stationId: string,
+  options: { readonly includeCode?: boolean } = {},
+): string {
   const station = network.stations.find(row => row.id === stationId);
-  const city = network.cities.find(row => row.id === station?.cityId)?.name ?? station?.cityId ?? '';
-  return [city, station?.code ?? stationId].filter(part => part.length > 0).join(' · ');
+  const city = network.cities.find(row => row.id === station?.cityId)?.name ?? '';
+  const parts = options.includeCode === false
+    ? [city]
+    : [city || station?.cityId || '', station?.code ?? stationId];
+  return parts.filter(part => part.length > 0).join(' · ');
 }
 
 /**
  * 当日办客车站的候选（手动选站、按车站查找共用）。
- * 主文本是日期有效的 display_label（最小充分消歧），副说明保留「城市 · 站码」，
- * 因此按站名、城市、站码都仍可检索。
+ * 主文本是日期有效的 display_label（最小充分消歧），副说明默认保留「城市 · 站码」，
+ * 因此按站名、城市、站码都仍可检索；进阶页不需要站码检索，传 includeCode:false。
  */
-export function stationOptions(network: TransitNetwork, onDate: string): readonly { id: string; label: string; description: string }[] {
+export function stationOptions(
+  network: TransitNetwork,
+  onDate: string,
+  options: { readonly includeCode?: boolean } = {},
+): readonly { id: string; label: string; description: string }[] {
   const labels = buildStationLabels(network, onDate);
   return network.stations
     .filter(station => network.passengerPeriods.some(period => period.stationId === station.id && period.kind === 'passenger' && active(period, onDate)))
     .map(station => ({ id: station.id, label: labels.get(station.id)?.label ?? station.name,
-      description: stationDescription(network, station.id) }))
+      description: stationDescription(network, station.id, options) }))
     .sort((a, b) => a.label.localeCompare(b.label, 'zh-Hans-CN'));
 }

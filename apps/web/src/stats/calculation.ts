@@ -6,12 +6,15 @@
  * 必须明确标注为旧结果，不能冒充当前日期的结果。
  */
 
+import { COMPLETION_ALGORITHM_VERSION } from '../../../../packages/application/completion.mjs';
+
 export type CalculationStatus = 'pending' | 'running' | 'ready' | 'failed';
 
 export interface CalculationContext {
   readonly onDate: string;
   readonly snapshotId: string;
   readonly inputRevision?: number;
+  readonly algorithmVersion?: string;
 }
 
 export interface CalculationState {
@@ -21,10 +24,7 @@ export interface CalculationState {
   readonly error: string | null;
 }
 
-export interface CalculationExpectation {
-  readonly onDate: string;
-  readonly snapshotId: string;
-}
+export type CalculationExpectation = Pick<CalculationContext, 'onDate' | 'snapshotId' | 'algorithmVersion'>;
 
 export type CalculationKind = 'none' | 'pending' | 'running' | 'ready' | 'stale' | 'failed';
 
@@ -38,8 +38,13 @@ export interface CalculationView {
   readonly resultSnapshotId: string | null;
 }
 
-function matches(context: CalculationContext | null, expected: CalculationExpectation): boolean {
-  return context !== null && context.onDate === expected.onDate && context.snapshotId === expected.snapshotId;
+export function currentCalculation(onDate: string, snapshotId: string): CalculationExpectation {
+  return { onDate, snapshotId, algorithmVersion: COMPLETION_ALGORITHM_VERSION };
+}
+
+export function matchesCalculation(context: CalculationContext | null, expected: CalculationExpectation): boolean {
+  return context !== null && context.onDate === expected.onDate && context.snapshotId === expected.snapshotId &&
+    context.algorithmVersion === expected.algorithmVersion;
 }
 
 export function describeCalculation(
@@ -68,7 +73,7 @@ export function describeCalculation(
         showsOldResult: hasResult,
       };
     case 'running':
-      if (matches(context, expected)) {
+      if (matchesCalculation(context, expected)) {
         return { ...base, kind: 'running', message: `正在计算 ${expected.onDate} 的统计…`, retryable: false };
       }
       return {
@@ -94,7 +99,7 @@ export function describeCalculation(
       if (!hasResult) {
         return { ...base, kind: 'none', message: '尚无统计结果，请重算。', retryable: true };
       }
-      if (matches(context, expected)) {
+      if (matchesCalculation(context, expected)) {
         return { ...base, kind: 'ready', message: `统计结果对应 ${expected.onDate}。`, retryable: true };
       }
       return {
@@ -102,7 +107,7 @@ export function describeCalculation(
         kind: 'stale',
         // 与 showsOldResult 保持一致：界面上的「旧结果」徽标只是视觉强调，
         // 句子里必须已经说明它是旧结果，读屏才不需要再念一次徽标。
-        message: `统计结果的业务日期或快照与当前选择不同（${context?.onDate ?? '未知'} / ${context?.snapshotId ?? '未知'}）；当前展示的是旧结果，请重算。`,
+        message: `统计结果的日期、线路数据或计算规则与当前选择不同（${context?.onDate ?? '未知'} / ${context?.snapshotId ?? '未知'}）；当前展示的是旧结果，请重算。`,
         retryable: true,
         showsOldResult: true,
       };

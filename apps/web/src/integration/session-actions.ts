@@ -17,6 +17,7 @@ import type { DateView } from '../../../../packages/application/date-view.mjs';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 import type { RecordLayer } from '../records/record-commands';
 import type { LastSave } from '../records/save-plan';
+import { currentCalculation, matchesCalculation } from '../stats/calculation';
 import type { Workspace, WorkspaceState } from './workspace';
 
 export type SaveCommand = { id: string; layer: RecordLayer; note?: string; vehicle?: string };
@@ -178,7 +179,7 @@ export function useSessionActions(options: SessionActionsOptions) {
   }
 
   /**
-   * 自动重算只针对「已经有发布结果、但结果对应的日期/快照已不是当前输入」的旧数字：
+   * 自动重算只针对已发布但日期、线路快照或计算规则版本与当前不符的旧结果：
    * - 从未算过时统计页明确显示「尚未计算」，不替用户写库；
    * - pending/failed/running 已有明确标记与显式重试入口，不自动抢着重试。
    * 同一输入只自动尝试一次：失败后保持旧结果标记，等用户点「重新计算」，避免重算循环与无限重试。
@@ -190,7 +191,7 @@ export function useSessionActions(options: SessionActionsOptions) {
     if (!current || !options.workspaceOpen() || options.snapshotError()) return;
     if (!stored || stored.status !== 'ready') return;
     // 结果上下文缺失（不知道是哪天的旧数字）同样按旧结果处理，补算一次给它确定来源。
-    if (stored.context?.onDate === options.onDate() && stored.context?.snapshotId === current.snapshotId) return;
+    if (matchesCalculation(stored.context, currentCalculation(options.onDate(), current.snapshotId))) return;
     if (calcKey(current.snapshotId, options.onDate()) === autoAttemptKey) return;
     await recalculate();
   }

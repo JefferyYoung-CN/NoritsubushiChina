@@ -128,7 +128,7 @@ h4 { font-size: .95rem; }
 .date-field input { min-height: 40px; font: inherit; padding: 0 .5rem; max-width: 100%; border: 1px solid var(--line-strong); border-radius: var(--radius-1); background: var(--surface); }
 .date-range { font-size: .8rem; color: var(--ink-3); }
 
-/* 记录页行程选择：select 的固有宽度由最长选项（「示例城轨道交通示范一号线 · 示例城地铁 1 号线」）撑开，
+/* 记录页行程选择：select 的固有宽度由最长选项（「示例市轨道交通二号线 · 示例地铁2号线」）撑开，
    390px 下实测 381px 并让页面 397px 溢出。grid 项与控件都必须允许收缩到内容宽度以下。 */
 .trip { display: grid; gap: .4rem; min-width: 0; }
 .trip label { display: grid; gap: .2rem; min-width: 0; font-size: .9rem; }
@@ -190,6 +190,20 @@ footer {
 }
 footer p { margin: 0 0 .4rem; }
 footer span { float: right; }
+
+/* 页脚反馈入口：收起时只占一行，展开后才列出将带入的信息与公开提示。 */
+.feedback-link { clear: both; margin-top: .6rem; }
+.feedback-link summary { display: inline-flex; align-items: center; min-height: 36px; cursor: pointer; color: var(--ink-2); }
+.feedback-link summary:hover { color: var(--brand); }
+.feedback-link summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 2px; }
+.feedback-link__panel { max-width: 720px; margin-top: .5rem; padding: .9rem 1rem; color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-1); }
+.feedback-link__panel p { margin: .3rem 0; font-size: .8rem; }
+.feedback-link__fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .25rem .9rem; margin: .6rem 0 .8rem; }
+.feedback-link__fields dd { font-size: .82rem; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.feedback-link__actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.feedback-link__actions a { color: var(--brand); }
+.feedback-link__unavailable { color: var(--danger); }
+.feedback-link__text { width: 100%; margin-top: .4rem; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .75rem; }
 
 @media (max-width: 600px) {
   .masthead { padding: .8rem 1rem; gap: .4rem .6rem; }

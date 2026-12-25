@@ -8,6 +8,7 @@
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue';
 import type { TransitNetwork } from '../../../packages/application/reader.mjs';
+import { ATTRIBUTION } from '../../../packages/application/development-input.mjs';
 import { errorFeedback, networkAssets, toOverview } from './input';
 import type { InputLoader, InputOverview } from './input';
 import { createNetworkLoader } from './network-loader';
@@ -20,10 +21,11 @@ import { createWorkspace } from './integration/workspace';
 import type { Workspace, WorkspaceState } from './integration/workspace';
 import { useSessionActions } from './integration/session-actions';
 import { runAdvancedSave } from './integration/advanced-save';
-import { describeCalculation } from './stats/calculation';
+import { currentCalculation, describeCalculation } from './stats/calculation';
 import { buildDimensionStatistics } from './stats/dimensions';
 import type { StatisticsData } from './stats/statistics';
-import type { RecordMetadata, VehicleDetails } from '../../../packages/application/records.mjs';
+import type { RecordMetadata, RideDetails, VehicleDetails } from '../../../packages/application/records.mjs';
+import { buildSupplementPatch, hasVehicleDetails } from './advanced/ride-details';
 import type { LastSave } from './records/save-plan';
 import type { RecordLayer } from './records/record-commands';
 import { useBackupActions } from './integration/backup-actions';
@@ -31,23 +33,27 @@ import OverviewPanel from './integration/OverviewPanel.vue';
 import SnapshotSummary from './integration/SnapshotSummary.vue';
 import RecordsPanel from './records/RecordsPanel.vue';
 import SavedRecordsPanel from './records/SavedRecordsPanel.vue';
+import type { RecordEditFeedback } from './records/SavedRecordsPanel.vue';
 import StatsPanel from './stats/StatsPanel.vue';
 import BackupPanel from './backup/BackupPanel.vue';
 import AdvancedPanel from './advanced/AdvancedPanel.vue';
+import FeedbackLink from './feedback/FeedbackLink.vue';
 import type { ServiceCandidate } from './advanced/chain';
+import { throughPairText } from './advanced/throughPairText';
 import type { PendingItem } from './advanced/panelTypes';
 import { pendingReasonLabel } from './integration/completion';
 import { describeRouteCompletion } from './integration/route-completion';
 import RecordRouteSelector from './records/RecordRouteSelector.vue';
 import DateField from './components/DateField.vue';
 import type { StatisticsScope } from './stats/statistics';
+import type { ThroughServicePair } from '../../../packages/application/topology-mapping.mjs';
 import { reviewedMapping } from '../.generated/reviewed-mapping';
 
 /** 生成器按目标快照键控；每条只用于该目标快照的统计。 */
 type ReviewedEntry = {
   readonly snapshots: readonly string[];
   readonly stationSplits: readonly { readonly retiredStationId: string; readonly targetStationIds: readonly string[] }[];
-  readonly throughServicePairs: readonly (readonly [string, string])[];
+  readonly throughServicePairs: readonly ThroughServicePair[];
 };
 const reviewedTable: Readonly<Record<string, ReviewedEntry>> = reviewedMapping;
 const reviewedFor = (snapshotId: string): ReviewedEntry | undefined => reviewedTable[snapshotId];
@@ -58,28 +64,42 @@ type LoadState = { kind: 'loading' } | { kind: 'ready'; overview: InputOverview 
 const state = shallowRef<LoadState>({ kind: 'loading' });
 const feedback = ref<InstanceType<typeof OverviewPanel>>();
 const network = shallowRef<TransitNetwork | null>(null);
-const view = ref<ActiveView>('records');
+/**
+ * 首屏就是「乘车记录」，一次乘车一条主记录；「补录」保留快速补录能力，
+ * 但不再占首屏，也不再暗示它是完整乘车记录的主入口。
+ */
+const view = ref<ActiveView>('advanced');
 /** 每个标签页自己的任务标题：首屏先给出「这一页要做什么」，品牌口号不再占用所有页面顶部。 */
 const pageCopy: Readonly<Record<ActiveView, { readonly title: string; readonly lead: string }>> = {
-  records: { title: '基础记录', lead: '选择物理线路与起终点，保存一次完整乘车。' },
-  saved: { title: '已保存', lead: '查看本机记录，补充备注或车辆信息，也可以删除记录。' },
+  advanced: { title: '乘车记录', lead: '一次乘车记成一条：选起点与首段线路，逐段接续到站，再保存完整径路。' },
+  saved: { title: '查看记录', lead: '查看本机记录，补充备注或车辆信息，也可以删除记录。' },
   stats: { title: '统计', lead: '按日期、范围与口径查看已乘坐与未乘坐情况。' },
-  backup: { title: '备份', lead: '导出本机记录文件，或从备份整份恢复。' },
-  advanced: { title: '进阶记录', lead: '逐段接续同一次乘车，保存一条完整径路。' },
+  records: { title: '补录', lead: '只记起终点的快速补录：选物理线路和起终点，保存后按线路查看已乘与未乘区间。' },
+  backup: { title: '数据管理', lead: '导出本机记录文件，或从备份整份恢复。' },
 };
 const page = computed(() => pageCopy[view.value]);
+/** 页脚固定署名（ODbL §4.3）：正文与链接都来自同一个常量，避免两处文案漂移。 */
+const COPYRIGHT_URL = 'https://www.openstreetmap.org/copyright';
+const attributionPrefix = ATTRIBUTION.slice(0, ATTRIBUTION.indexOf(COPYRIGHT_URL));
+const coordinateTableHref = computed(() => {
+  const url = overview.value?.coordinateTableUrl;
+  return url ? `${import.meta.env.BASE_URL}${url}` : null;
+});
 const session = shallowRef<WorkspaceState>({ phase: 'idle', message: '', errorCode: null, retryable: false, snapshot: null });
 const status = ref('');
 const busy = ref(false);
 const savedRecordId = ref('');
 /**
- * 最近一次基础保存的回执快照：保存成功后立刻取工作区返回值，避免随后的重算把它清成 null，
+ * 最近一次补录保存的回执快照：保存成功后立刻取工作区返回值，避免随后的重算把它清成 null，
  * 面板才能稳定拿到「实际写了几段」。
  */
 const lastSave = ref<LastSave | null>(null);
-const advancedSaved = ref<{ recordId: string; message: string } | null>(null);
+const advancedSaved = ref<{ recordId: string; message: string; occurredOn: string } | null>(null);
 const advancedError = ref('');
 const vehicleFeedback = ref<{ ok: boolean; message: string } | null>(null);
+let savedVehicleOnPrompt = false;
+const editFeedback = ref<RecordEditFeedback | null>(null);
+let editFeedbackSeq = 0;
 const snapshotError = ref('');
 const statsScope = ref<StatisticsScope>({ basis: 'mileage', area: 'all', includeRetired: true });
 let loadedNetworks: LoadedNetwork | undefined;
@@ -122,13 +142,18 @@ const { calculating, failure, failureAction, unsavedNotice, addRecord, recalcula
   retryWorkspace: () => { void retryWorkspace(); },
   busy, status, session, lastSave, savedRecordId,
 });
+/**
+ * 反馈预填用的错误码：按「最贴近用户所遇问题」的顺序取——加载失败的错误码、工作区操作失败的
+ * 错误码，最后才是会话级错误码；都没有就如实留空，由预填写「无」。
+ */
+const feedbackErrorCode = computed(() => error.value?.code ?? failure.value?.code ?? session.value.errorCode ?? null);
 /** 日期控件可达区间：各包声明覆盖范围的并集，而不是当前选中包的知识截止日。 */
 const coverage = computed<CoverageWindow | null>(() => (loadedNetworks
   ? coverageWindow(loadedNetworks.coverage)
   : (network.value ? { min: EARLIEST_DATE, max: network.value.knowledgeThrough } : null)));
 const bounds = computed(() => dateBounds(coverage.value, onDate.value));
 
-/** 进阶面板需要的当日候选线路形状（ServiceCandidate），与记录面板的下拉选项分开。 */
+/** 乘车记录面板需要的当日候选线路形状（ServiceCandidate），与记录面板的下拉选项分开。 */
 const advancedServices = computed<readonly ServiceCandidate[]>(() =>
   (network.value ? serviceCandidates(network.value, onDate.value) : []));
 
@@ -142,7 +167,7 @@ const tripResult = computed(() => {
 });
 const tripView = computed(() => (tripResult.value?.ok ? tripResult.value.view : null));
 const tripMessage = computed(() => (tripResult.value && !tripResult.value.ok ? tripResult.value.message : ''));
-const expected = computed(() => ({ onDate: onDate.value, snapshotId: network.value?.snapshotId ?? '' }));
+const expected = computed(() => currentCalculation(onDate.value, network.value?.snapshotId ?? ''));
 /**
  * 线路图的完乘三态：直接读工作区快照里的单一派生（总体完乘并集已按乘车日期截断），
  * 重算中或结果对不上时只给中性线，不把「不知道」画成「未乘坐」。
@@ -157,15 +182,18 @@ const calculation = computed(() => {
   return { ...view, kind: 'running' as const, message: `正在计算 ${expected.value.onDate} 的统计…`, retryable: false };
 });
 const statsData = computed(() => (session.value.snapshot?.derived?.statistics ?? null) as StatisticsData | null);
-/** 运营商/线路维度是体验增强，不在验收范围内；数据缺失时保持为空，不伪造分组。 */
+/** 运营商/线路维度是体验增强；数据缺失时保持为空，不伪造分组。 */
 const statsDimensions = computed(() => {
   const current = network.value;
   const derived = session.value.snapshot?.derived ?? null;
   return current && derived ? buildDimensionStatistics(current, derived) : null;
 });
 const cityNames = computed(() => new Map((network.value?.cities ?? []).map(city => [city.id, city.name] as const)));
-const availability = computed(() => VIEWS.map(entry => ({ ...entry, ...viewAvailability(entry.id, { hasNetwork: overview.value !== null, workspaceOpen: workspaceOpen.value, hasTrip: tripView.value !== null, snapshotAvailable: entry.id !== view.value || !snapshotError.value }) })));
+const entryViews = VIEWS;
+const availability = computed(() => entryViews.map(entry => ({ ...entry, ...viewAvailability(entry.id, { hasNetwork: overview.value !== null, workspaceOpen: workspaceOpen.value, hasTrip: tripView.value !== null, snapshotAvailable: entry.id !== view.value || !snapshotError.value }) })));
 const throughServicePairs = computed(() => (network.value ? reviewedFor(network.value.snapshotId)?.throughServicePairs ?? [] : []));
+/** 直通线路对的用户可见说明：只显示线路名，内部 id 不进入文案。 */
+const throughPairNote = computed(() => throughPairText(network.value, throughServicePairs.value));
 /** 当前选中封套自己声明的覆盖窗口（不是各包并集），用于说明这一页覆盖哪些日期。 */
 const envelopeCoverage = computed(() => {
   const current = network.value;
@@ -174,10 +202,10 @@ const envelopeCoverage = computed(() => {
   const entry = (loadedNetworks?.index?.entries ?? []).find(row => row.snapshotId === current.snapshotId);
   return entry ? { from: entry.coverageFrom, to: entry.coverageTo } : null;
 });
-/** 模拟（重建）封套的常驻提示；真实封套返回 null，由面板的来源标签负责说明。 */
+/** 业务日超出全网复核范围时，使用包内指明的局部范围。 */
 const notice = computed(() => (overview.value
   ? envelopeNotice({ sourceKind: overview.value.sourceKind, snapshotId: overview.value.snapshotId,
-    onDate: onDate.value, coverage: envelopeCoverage.value })
+    onDate: onDate.value, coverage: envelopeCoverage.value, preview: network.value?.sourceUse?.preview })
   : null));
 /** 顶栏常显的来源标签：所有标签页都可见，状态区不重复同一句。 */
 const sourceBadge = computed(() => (overview.value ? sourceLabel(overview.value.sourceKind) : ''));
@@ -199,6 +227,7 @@ async function load(moveFocus = false): Promise<void> {
   active = controller;
   // 重新加载视为新的数据会话：上一次保存的待重试载荷与失败提示都不再适用。
   resetForReload();
+  editFeedback.value = null;
   state.value = { kind: 'loading' };
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -250,6 +279,7 @@ async function openView(next: ActiveView): Promise<void> {
   if (!entry?.enabled) { status.value = entry?.reason || '该视图暂不可用'; return; }
   const previousDate = onDate.value;
   view.value = next;
+  editFeedback.value = null;
   document.title = `${entry.label} · 线网数据概览`;
   status.value = `已切换到${entry.label}`;
   await selectDate(previousDate !== onDate.value);
@@ -329,6 +359,7 @@ async function selectDate(recompute: boolean): Promise<void> {
 async function removeRecord(layer: RecordLayer, id: string): Promise<void> {
   if (busy.value) return;
   busy.value = true;
+  if (editFeedback.value?.layer === layer && editFeedback.value?.id === id) editFeedback.value = null;
   const next = await workspace!.removeRecord(layer, id);
   if (next.phase === 'ready') {
     await recalculate();
@@ -340,39 +371,60 @@ async function removeRecord(layer: RecordLayer, id: string): Promise<void> {
 async function editRecord(layer: RecordLayer, id: string, patch: RecordMetadata): Promise<void> {
   if (busy.value) return;
   busy.value = true;
-  const next = await workspace!.editMetadata(layer, id, patch);
-  busy.value = false;
-  status.value = next.phase === 'ready' ? '备注与车辆已保存' : next.message;
+  editFeedback.value = null;
+  try {
+    const next = await workspace!.editMetadata(layer, id, patch);
+    const message = next.phase === 'ready'
+      ? (layer === 'basic' ? '备注已保存' : '备注与乘车信息已保存')
+      : `${next.message}（输入已保留，可重试保存）`;
+    editFeedback.value = { seq: ++editFeedbackSeq, layer, id, ok: next.phase === 'ready', message };
+    status.value = next.phase === 'ready' ? message : next.message;
+  } finally {
+    busy.value = false;
+  }
 }
 
-async function saveVehicle(id: string, details: VehicleDetails): Promise<void> {
+async function saveVehicle(id: string, details: VehicleDetails, rideDetails?: RideDetails): Promise<void> {
   if (busy.value || advancedSaved.value?.recordId !== id) return;
   busy.value = true;
   vehicleFeedback.value = null;
   try {
-    const next = await workspace!.editMetadata('advanced', id, { vehicleDetails: details });
+    const next = await workspace!.editMetadata(
+      'advanced',
+      id,
+      buildSupplementPatch(details, rideDetails, { hadVehicle: savedVehicleOnPrompt }),
+    );
+    if (next.phase === 'ready') savedVehicleOnPrompt = hasVehicleDetails(details);
     vehicleFeedback.value = { ok: next.phase === 'ready', message: next.phase === 'ready'
-      ? '车辆信息已保存，可在「已保存」中查看和修改。' : `${next.message} 可重试保存车辆信息；乘车记录已保留。` };
+      ? '车辆与乘车信息已保存，可在「查看记录」中查看和修改。' : `${next.message} 可重试保存附加信息；乘车记录已保留。` };
   } finally { busy.value = false; }
 }
 
 async function onAdvancedSave(payload: unknown): Promise<void> {
   const current = network.value;
-  if (!current || busy.value || snapshotError.value) { status.value = '网络或日期尚未就绪，进阶记录未保存'; return; }
-  if (!workspaceOpen.value) { status.value = '本地工作区尚未就绪，进阶记录未保存'; return; }
+  if (!current || busy.value || snapshotError.value) { status.value = '网络或日期尚未就绪，乘车记录未保存'; return; }
+  if (!workspaceOpen.value) { status.value = '本地工作区尚未就绪，乘车记录未保存'; return; }
   busy.value = true;
   advancedError.value = '';
   vehicleFeedback.value = null;
+  savedVehicleOnPrompt = false;
   try {
-    // 会话层注入 id 与当前快照；写入成功后立即重算，让进阶统计与总体并集一起刷新。
+    // 会话层注入 id 与当前快照；写入成功后立即重算，让乘车记录统计与总体并集一起刷新。
     const result = await runAdvancedSave({
       addAdvancedRecord: record => workspace!.writeAdvanced(record),
       recalculate: () => workspace!.calculate(current, onDate.value),
-    }, payload, current.snapshotId);
+    }, payload, current);
     status.value = result.message;
     if (result.saved && result.recordId) {
-      advancedSaved.value = { recordId: result.recordId, message: result.recalculated
-        ? '本次乘车已保存。' : '本次乘车已保存；统计暂未更新，请在「统计」页查看并重试。' };
+      const savedDate = typeof (payload as { occurredOn?: unknown })?.occurredOn === 'string'
+        ? (payload as { occurredOn: string }).occurredOn
+        : onDate.value;
+      advancedSaved.value = {
+        recordId: result.recordId,
+        occurredOn: savedDate,
+        message: result.recalculated
+          ? '本次乘车已保存。' : '本次乘车已保存；统计暂未更新，请在「统计」页查看并重试。',
+      };
     } else advancedError.value = result.message;
   } finally {
     busy.value = false;
@@ -383,7 +435,11 @@ function onAdvancedDelete(record: { layer: RecordLayer; recordId: string }): voi
   void removeRecord(record.layer, record.recordId);
 }
 
-onMounted(() => { document.title = '记录 · 线网数据概览'; void load(); });
+function restartAdvanced(): void {
+  advancedSaved.value = null; advancedError.value = ''; vehicleFeedback.value = null; savedVehicleOnPrompt = false;
+}
+
+onMounted(() => { document.title = '乘车记录 · NoritsubushiCN'; void load(); });
 onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(activeTimer); invalidate(); loader?.dispose(); workspace?.dispose(); });
 </script>
 
@@ -431,20 +487,20 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
         <span class="date-range" aria-live="polite">{{ bounds.min }} 至 {{ bounds.max }} · 只统计不晚于知识截止日的记录</span>
       </div>
     <template v-if="view === 'records' && network">
+      <p class="note" role="status">补录只记起终点与物理线路，不参与车站乘降统计；想完整记录一次乘车（含接续与车辆）请用「乘车记录」。</p>
       <RecordRouteSelector v-model="trip" :network="network" :on-date="onDate" :completion="routeCompletion"
         :available="!snapshotError" :disabled="busy || !!snapshotError" :message="tripMessage"
         :can-recalculate="workspaceOpen && !snapshotError"
         @recalculate="recalculate" />
       <RecordsPanel v-if="tripView" :network="network" :view="tripView" :facts="session.snapshot?.facts ?? { basic: [], advanced: [] }"
-        :busy="busy || !!snapshotError" :saved-record-id="savedRecordId" :last-save="lastSave"
+        :reviewed="reviewedFor(network.snapshotId)" :busy="busy || !!snapshotError" :saved-record-id="savedRecordId" :last-save="lastSave"
         :alert="failure?.operation === 'save-basic' ? { message: failure.message, retryable: failure.retryable, action: 'save' } : null"
         @add="addRecord" @retry-calculation="recalculate" />
     </template>
 
     <template v-else-if="view === 'saved' && network">
       <SavedRecordsPanel :network="network" :facts="session.snapshot?.facts ?? { basic: [], advanced: [] }"
-        :busy="busy" @remove="removeRecord" @edit="editRecord" />
-      <p>{{ status }}</p>
+        :busy="busy" :edit-feedback="editFeedback" @remove="removeRecord" @edit="editRecord" />
     </template>
     <template v-else-if="view === 'stats'">
       <StatsPanel :data="statsData" :dimensions="statsDimensions" :calculation="calculation" :city-names="cityNames" :busy="busy || !!snapshotError"
@@ -462,26 +518,28 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
         :services="advancedServices" :pending="advancedPending" :saved="advancedSaved" :save-error="advancedError" :vehicle-feedback="vehicleFeedback"
         :disabled="busy || !workspaceOpen || !!snapshotError"
         :through-service-pairs="throughServicePairs"
-        @start="status = '已开始进阶行程'" @continue="status = '已继续进阶行程'" @rollback="status = '已回退上一条径路'"
+        @start="status = '已开始乘车行程'" @continue="status = '已继续乘车行程'" @rollback="status = '已回退上一条径路'"
         @save="onAdvancedSave" @delete="onAdvancedDelete" @vehicle="saveVehicle"
-        @restart="advancedSaved = null; advancedError = ''; vehicleFeedback = null" />
-      <p v-else class="note" role="status">请先加载数据，再进入进阶录入。</p>
-      <p class="note">{{ throughServicePairs.length > 0
-        ? `当前快照已复核的直通线路对：${throughServicePairs.map(pair => pair.join(' ↔ ')).join('、')}`
-        : '当前快照未提供已复核的直通线路对；直通候选保持待处理，不能根据共享车站推断。' }}</p>
+        @restart="restartAdvanced" />
+      <p v-else class="note" role="status">请先加载数据，再进入「乘车记录」页。</p>
+      <p class="note">{{ throughPairNote }}</p>
     </template>
     </div>
 
     <aside class="usage" aria-labelledby="usage-title">
       <h2 id="usage-title">使用范围</h2>
-      <p>本页用于内部数据与工程验证，尚不具备正式发布条件。记录、统计、备份、进阶与地图功能仍需人工验收。</p>
+      <p>本页用于内部数据与工程验证，尚不具备正式发布条件。记录、统计、备份、乘车记录与地图功能仍需人工验收。</p>
       <p>坐标采用 WGS-84，数据遵循 <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>；地图的实际呈现仍需人工验收。</p>
       <p>单写者约束：同一浏览器请只开一个标签页编辑；多标签页并发写入与跨会话幂等当前不做保证。</p>
     </aside>
   </main>
   <footer>
-    <p v-if="overview">{{ overview.attribution }}</p>
-    <a href="https://www.openstreetmap.org/copyright">OpenStreetMap 来源与版权说明</a>
+    <!-- ODbL 署名固定可见：无论数据是否加载完成，页脚都给出完整文案与可达链接。 -->
+    <p class="app-attribution">{{ attributionPrefix }}<a :href="COPYRIGHT_URL" rel="noreferrer noopener" target="_blank">{{ COPYRIGHT_URL }}</a></p>
+    <p v-if="coordinateTableHref" class="app-attribution">
+      坐标数据按 ODbL 1.0 公开：<a :href="coordinateTableHref" download>下载坐标表</a>
+    </p>
     <span>线网数据概览</span>
+    <FeedbackLink :snapshot-id="overview ? overview.snapshotId : null" :page="page.title" :error-code="feedbackErrorCode" />
   </footer>
 </template>

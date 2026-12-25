@@ -11,6 +11,7 @@
  *   不吞掉原始错误信息（只做用户可读包装，诊断细节保留在 detail）。
  * - 运行时不导入 Node 专用模块。
  */
+import { coordinateReferenceOf } from '../../../packages/application/coordinate-table.mjs';
 import { decodeApplicationEnvelope } from '../../../packages/application/development-input.mjs';
 import type { DevelopmentInput } from '../../../packages/application/development-input.mjs';
 import { decodeReducedEnvelope } from '../../../packages/application/reduced-input.mjs';
@@ -216,7 +217,12 @@ export interface NetworkLoaderOptions {
   readonly fetch?: typeof globalThis.fetch;
   readonly timeoutMs?: number;
   /** 可注入的解码器，仅测试使用；生产路径必须使用真实校验。 */
-  readonly decodeEnvelope?: (input: string, sha256: string) => Promise<DevelopmentInput>;  readonly now?: () => string;
+  readonly decodeEnvelope?: (
+    input: string,
+    sha256: string,
+    coordinates?: { readonly text: string; readonly sha256: string },
+  ) => Promise<DevelopmentInput>;
+  readonly now?: () => string;
 }
 
 export interface NetworkLoader {
@@ -232,14 +238,12 @@ export interface NetworkLoader {
 }
 
 async function readAssetText(
-  asset: NetworkAsset,
+  url: string,
   options: {
-    readonly baseUrl?: string;
     readonly fetch: typeof globalThis.fetch;
     readonly signal: AbortSignal;
   },
 ): Promise<string> {
-  const url = resolveAssetUrl(options.baseUrl, asset.url);
   let response: Response;
   try {
     response = await options.fetch(url, { cache: 'no-cache', signal: options.signal });
@@ -293,16 +297,28 @@ export function createNetworkLoader(options: NetworkLoaderOptions): NetworkLoade
       throw failure('E_CRYPTO_UNAVAILABLE', describeLoadFailure('E_CRYPTO_UNAVAILABLE', unavailable));
     }
     const texts = await Promise.all(
-      options.assets.map((asset) => readAssetText(asset, { baseUrl: options.baseUrl, fetch: fetchImpl, signal })),
+      options.assets.map((asset) => readAssetText(resolveAssetUrl(options.baseUrl, asset.url),
+        { fetch: fetchImpl, signal })),
     );
+    // 坐标表是独立公开资产：封套只声明它的路径与摘要，这里按声明并行取回，
+    // 让两个解码器在合并坐标前各自完成摘要校验；没有声明时保持缺坐标状态。
+    const references = texts.map((text) => coordinateReferenceOf(text));
+    const coordinateTexts = await Promise.all(references.map((reference) => reference === null
+      ? null
+      : readAssetText(resolveAssetUrl(options.baseUrl, reference.url), { fetch: fetchImpl, signal })));
     // 真实封套仍由 decodeApplicationEnvelope 校验，模拟封套只走 reduced 解码器；
     // 两条路径都不重复解码 reader，只按资产顺序校验摘要并保留完整 network。
     const envelopes = await Promise.all(
       texts.map((text, index) => {
         const asset = options.assets[index]!;
+        const reference = references[index] ?? null;
+        const coordinateText = coordinateTexts[index] ?? null;
+        const coordinates = reference === null || coordinateText === null
+          ? undefined
+          : { text: coordinateText, sha256: reference.sha256 };
         return asset.sourceKind === 'simulated'
-          ? decodeReducedEnvelope(text, asset.sha256)
-          : decodeEnvelope(text, asset.sha256);
+          ? decodeReducedEnvelope(text, asset.sha256, coordinates)
+          : decodeEnvelope(text, asset.sha256, coordinates);
       }),
     );
     const entries = envelopes.map((envelope) =>

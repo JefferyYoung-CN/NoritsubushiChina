@@ -3,7 +3,7 @@
  *
  * 为什么不直接用 `records/session.ts`：它的 `calculate()` 固定调用
  * `recalculate(port, network, onDate)`（默认 compute = calculateCompletion），没有注入点；
- * 而它是正在评审的既有模块，本次不改它。这里按同一套 application 端口 API 组合出会话，
+ * 这里按同一套 application 端口 API 组合出会话，
  * 只多一件事：重算时传入 `createMappedCompute()`。运行路径不得回落到 fake-storage。
  *
  * 状态形状与 SessionState 对齐（phase/message/errorCode/retryable/snapshot），便于 App
@@ -17,6 +17,7 @@ import type { TransitNetwork } from '../../../../packages/application/reader.mjs
 import type { BasicSavePlan, RecordMetadata } from '../../../../packages/application/records.mjs';
 import type { RecordSummaryInput } from '../records/record-commands';
 import type { LastSave } from '../records/save-plan';
+import type { CalculationState } from '../stats/calculation';
 import { createMappedCompute, EMPTY_REVIEWED } from './completion';
 import type { CompletionResult } from './completion';
 import type { AdvancedRecordWrite } from './advanced-save';
@@ -71,18 +72,17 @@ export function failureMessage(code: string | undefined, error: unknown, fallbac
     case 'E_DUPLICATE': return '记录编号重复，本次操作未生效；请重试。';
     case 'E_REFERENCE': return '引用的数据已不存在，本次操作未生效；请刷新后重试。';
     case 'E_FORMAT': return '数据格式不合法，本次操作未生效。';
+    case 'E_TOO_LARGE': return '数据或备份超出大小上限，本次操作未生效。';
+    case 'E_CHECKSUM': return '文件校验和不符，可能已损坏或被修改，本次操作未生效。';
+    case 'E_SCHEMA': return '文件格式或版本不受支持，本次操作未生效。';
+    case 'E_DATE': return '日期或时间格式无效，本次操作未生效。';
     default: return error instanceof Error && error.message.length > 0 ? error.message : fallback;
   }
 }
 
 export type WorkspacePhase = 'idle' | 'opening' | 'ready' | 'error';
 
-export interface StoredCalculation {
-  readonly status: 'pending' | 'running' | 'ready' | 'failed';
-  readonly generation: number;
-  readonly context: { readonly onDate: string; readonly snapshotId: string; readonly inputRevision?: number } | null;
-  readonly error: string | null;
-}
+export type StoredCalculation = CalculationState;
 
 export interface WorkspaceSnapshot {
   readonly revision: number;
@@ -229,7 +229,7 @@ export function createWorkspace(options: WorkspaceOptions = {}): Workspace {
       try {
         backend = backend ?? createIdbBackend({ indexedDB: options.indexedDB });
         port = await backend.open({ tenantId, profileId });
-        records = createRecordApplication(port);
+        records = createRecordApplication(port, options.reviewedFor);
         return ready();
       } catch (error) {
         return fail(error, '无法打开本地存储，请检查浏览器是否允许 IndexedDB。', 'open');
@@ -259,7 +259,7 @@ export function createWorkspace(options: WorkspaceOptions = {}): Workspace {
     async addRecord(view, command) {
       try {
         const outcome = await records!.add(view, command);
-        // 只有基础录入会按区间扣除拆分；进阶记录走 addAdvanced，不产生拆分回执。
+        // 只有补录会按区间扣除拆分；乘车记录走 addAdvanced，不产生拆分回执。
         return ready(command.layer === 'basic' ? toLastSave(outcome.plan) : null);
       } catch (error) {
         return fail(error, '保存记录失败', 'save-basic');
@@ -270,7 +270,7 @@ export function createWorkspace(options: WorkspaceOptions = {}): Workspace {
         await records!.addAdvanced(record);
         return ready();
       } catch (error) {
-        return fail(error, '保存进阶记录失败', 'save-advanced');
+        return fail(error, '保存乘车记录失败', 'save-advanced');
       }
     },
     async removeRecord(layer, id) {
@@ -300,7 +300,7 @@ export function createWorkspace(options: WorkspaceOptions = {}): Workspace {
     },
     async exportBackup(exportedOn) {
       const current = requirePort();
-      const text = await encodeBackup(current.read().facts, exportedOn);
+      const text = await encodeBackup(current.read().facts);
       return { text, filename: `noritsubushi-backup-${exportedOn}.json` };
     },
     async previewImport(text) {

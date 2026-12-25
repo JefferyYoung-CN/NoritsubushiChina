@@ -1,4 +1,6 @@
 import type { DateView } from './date-view.mjs';
+import type { TransitNetwork } from './reader.mjs';
+import type { MappingFactRecord, ReviewedMapping } from './topology-mapping.mjs';
 import type { StoragePort, StorageState } from './idb-storage.mjs';
 export type RecordLayer = 'basic' | 'advanced';
 export interface VehicleDetails {
@@ -6,9 +8,64 @@ export interface VehicleDetails {
   readonly number: string;
   readonly formation: string;
 }
-export interface RecordMetadata { readonly note?: string; readonly vehicle?: string; readonly vehicleDetails?: VehicleDetails }
+/** 车辆库引用：整个对象可空；matchStatus 必填，三个库 ID 各自可空。 */
+export interface VehicleRef {
+  readonly matchStatus: 'matched' | 'dismissed';
+  readonly modelId: string | null;
+  readonly trainId: string | null;
+  readonly carId: string | null;
+}
+export const RIDE_DETAIL_KEYS: readonly [
+  'boardingTime',
+  'boardingPlatform',
+  'alightingDate',
+  'alightingTime',
+  'alightingPlatform',
+  'trainNumber',
+  'serviceClass',
+  'trainName',
+  'destination',
+  'operator',
+  'operationNumber',
+  'seatClass',
+  'carNumber',
+  'seatNumber',
+  'fare',
+];
+export type RideDetailKey = (typeof RIDE_DETAIL_KEYS)[number];
+export const FARE_CURRENCIES: readonly ['CNY', 'HKD', 'MOP'];
+export type FareCurrency = (typeof FARE_CURRENCIES)[number];
+export interface RideFare {
+  readonly amount: string;
+  readonly currency: FareCurrency;
+}
+export interface RideDetails {
+  readonly boardingTime?: string;
+  readonly boardingPlatform?: string;
+  readonly alightingDate?: string;
+  readonly alightingTime?: string;
+  readonly alightingPlatform?: string;
+  readonly trainNumber?: string;
+  readonly serviceClass?: string;
+  readonly trainName?: string;
+  readonly destination?: string;
+  readonly operator?: string;
+  readonly operationNumber?: string;
+  readonly seatClass?: string;
+  readonly carNumber?: string;
+  readonly seatNumber?: string;
+  readonly fare?: RideFare;
+}
+export interface RecordMetadata {
+  readonly note?: string;
+  readonly vehicle?: string;
+  readonly vehicleDetails?: VehicleDetails;
+  readonly rideDetails?: RideDetails;
+}
 export interface UserRecord {
   readonly vehicleDetails?: VehicleDetails;
+  readonly vehicleRef?: VehicleRef;
+  readonly rideDetails?: RideDetails;
   readonly physicalLineId?: string;
   readonly id: string; readonly occurredOn: string; readonly networkSnapshotId: string;
   readonly fromStationId: string; readonly toStationId: string;
@@ -45,8 +102,9 @@ export function decodeRecord(value: unknown, path?: string, layer?: RecordLayer 
 /** 跨记录的基础区间重叠在读取时容忍；不重叠由 `createRecordApplication.add` 的扣除拆分保证。 */
 export function decodeFacts(value: unknown): RecordFacts;
 /** 按本档案已有基础记录扣除 view 的区间，只返回未记录的连续段；站链不自洽时抛 E_PATH。 */
-export function planBasicSplit(view: DateView, basicRecords: readonly { readonly sectionIds?: readonly string[] }[]): BasicSplitPlan;
-export function createRecordApplication(port: StoragePort): {
+export function planBasicSplit(view: DateView, basicRecords: readonly Partial<MappingFactRecord>[],
+  reviewed?: ReviewedMapping): BasicSplitPlan;
+export function createRecordApplication(port: StoragePort, reviewedFor?: (network: TransitNetwork) => ReviewedMapping | undefined): {
   read(): StorageState;
   add(view: unknown, command: { id: string; layer: RecordLayer; note?: string; vehicle?: string }):
     Promise<{ readonly state: StorageState; readonly plan: BasicSavePlan }>;

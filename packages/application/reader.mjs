@@ -1,4 +1,4 @@
-import { active, array, day, freeze, independent, object, period, requireValue, text, unique } from './validation.mjs';
+import { active, array, day, fields, freeze, independent, object, period, requireValue, text, unique } from './validation.mjs';
 
 const collections = ['cities', 'operators', 'stations', 'physical_lines', 'physical_sections',
   'service_lines', 'service_line_sections', 'station_names', 'station_service_periods',
@@ -15,7 +15,9 @@ function operatorCategory(row) {
 }
 
 function coordinate(value, maximum, path) {
-  if (value === null) return null;
+  // A published own-data reader omits the coordinate keys entirely; the
+  // separate ODbL coordinate table supplies them after its digest checks out.
+  if (value === undefined || value === null) return null;
   requireValue((typeof value === 'number' || typeof value === 'string') && String(value).trim() !== '' &&
     Number.isFinite(Number(value)) && Math.abs(Number(value)) <= maximum,
   'E_COORDINATE', path, 'Expected finite WGS-84 coordinate');
@@ -138,6 +140,20 @@ export function decodeReader(reader, context) {
     reference('services', row.serviceId, 'memberships.serviceId');
     reference('sections', row.sectionId, 'memberships.sectionId');
   }
+  const passengerOpenings = array(reader.line_passenger_openings ?? [], 'line_passenger_openings').map(row => {
+    fields(row, ['station_id', 'physical_line_id', 'service_line_id', 'opens_on'], [], 'line_passenger_openings');
+    const stationId = text(row.station_id, 'opening.station_id');
+    const lineId = text(row.physical_line_id, 'opening.physical_line_id');
+    const serviceId = text(row.service_line_id, 'opening.service_line_id');
+    const from = day(row.opens_on, 'opening.opens_on');
+    // 历史重建包的截止日可能早于办客日，仍须命中同一线路、同一车站的实际区间。
+    requireValue(sections.some(section => section.lineId === lineId &&
+      (section.fromStationId === stationId || section.toStationId === stationId) &&
+      memberships.some(member => member.serviceId === serviceId && member.sectionId === section.id)),
+    'E_REFERENCE', 'line_passenger_openings', 'Passenger opening does not match a station on this service');
+    return { stationId, lineId, serviceId, from };
+  });
+  unique(passengerOpenings, row => JSON.stringify([row.stationId, row.serviceId]), 'line_passenger_openings');
   for (const row of [...names, ...passengerPeriods]) reference('stations', row.stationId, 'stationHistory.stationId');
   for (const row of stations) {
     requireValue(names.some(history => history.stationId === row.id) &&
@@ -162,7 +178,7 @@ export function decodeReader(reader, context) {
   return freeze({ snapshotId: reader.snapshot_id, snapshotAsOf, knowledgeThrough,
     sourceKind: context.sourceKind, attribution: text(context.attribution, 'attribution', 2000), releaseReady: false,
     sourceUse: independent(context.sourceUse ?? { internalTestOnly: true, evidenceKind: context.sourceKind }),
-    cities, operators, stations, lines, sections, services, memberships, names, passengerPeriods, events, mappings, policies });
+    cities, operators, stations, lines, sections, services, memberships, names, passengerPeriods, passengerOpenings, events, mappings, policies });
 }
 
 function directions(value, path) {

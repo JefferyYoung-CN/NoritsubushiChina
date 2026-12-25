@@ -64,7 +64,7 @@ async function confirmDelete(item: PendingItem): Promise<void> {
       <ul>
         <li v-for="item in items" :key="`${item.layer}:${item.recordId}`">
           <p class="msg">{{ pendingReasonText(item.reason) }}</p>
-          <p class="meta">{{ item.layer === 'advanced' ? '进阶' : '基础' }} · {{ item.recordId }}</p>
+          <p class="meta">{{ item.layer === 'advanced' ? '乘车记录' : '补录' }}</p>
           <div v-if="confirming === item.recordId" class="confirm" role="group" aria-label="确认删除待处理记录"
             @keydown.esc.prevent="cancelConfirm(item.recordId)">
             <button :ref="trackConfirm" type="button" class="danger" :disabled="disabled" @click="confirmDelete(item)">确认删除</button>

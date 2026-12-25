@@ -72,10 +72,11 @@ describe('AdvancedPanel 只读契约与首段选择', () => {
 });
 
 describe('AdvancedPanel 径路目标与链式继续', () => {
-  test('点击线路后列出唯一径路目标，选择目标后链与保存可用', async () => {
+  test('点击线路后焦点承接到唯一径路目标，选择目标后链与保存可用', async () => {
     const wrapper = mountPanel();
     await choose(wrapper, 'adv-origin', 'A');
     await choose(wrapper, 'adv-service', 'S1');
+    expect(document.activeElement).toBe(wrapper.get('#adv-target').element);
     await choose(wrapper, 'adv-target', 'D');
     expect(wrapper.text()).toContain('已加入一段：A → D');
     expect(wrapper.text()).toContain('2 区间');
@@ -188,9 +189,24 @@ describe('进阶逐步展开与保存后补录', () => {
     await wrapper.setProps({ saved: { recordId: 'saved-123', message: '本次乘车已保存。' }, saveError: '' });
     expect(wrapper.find('#adv-origin, #adv-note').exists()).toBe(false);
     expect(wrapper.find('.vehicle-fields').exists()).toBe(false);
-    await wrapper.findAll('button').find(row => row.text() === '填写车辆信息')!.trigger('click');
+    await wrapper.findAll('button').find(row => row.text() === '填写车辆与乘车信息')!.trigger('click');
+    const fieldsets = wrapper.findAll('.saved-prompt fieldset legend').map(node => node.text());
+    expect(fieldsets).toEqual([
+      '乘降信息（均可选）',
+      '车辆信息（均可选）',
+      '运行信息（均可选）',
+      '乘车席位（均可选）',
+    ]);
     const fields = wrapper.findAll('.vehicle-fields input');
     expect(fields).toHaveLength(3);
+    const rideInputs = wrapper.findAll('.ride-details-fields input');
+    expect(rideInputs).toHaveLength(15);
+    expect((wrapper.get('.ride-details-fields input[data-ride-key="alightingDate"]').element as HTMLInputElement).value).toBe(ON);
+    expect(wrapper.findAll('.ride-details-fields select[data-ride-key="fareCurrency"] option').map(opt => (opt.element as HTMLOptionElement).value)).toEqual([
+      'CNY',
+      'HKD',
+      'MOP',
+    ]);
     await fields[0].setValue(' A型 ');
     await fields[1].setValue(' 123 ');
     await fields[2].setValue(' 12F ');
@@ -198,12 +214,22 @@ describe('进阶逐步展开与保存后补录', () => {
     expect(wrapper.emitted('vehicle')?.[0]).toEqual(['saved-123', { model: 'A型', number: '123', formation: '12F' }]);
     expect(wrapper.emitted('save')).toHaveLength(1);
     await wrapper.setProps({ vehicleFeedback: { ok: false, message: '补录失败，可重试' } });
-    expect(wrapper.get('[role=alert]').text()).toContain('补录失败');
+    expect(wrapper.get('.form-actions [role=alert]').text()).toContain('补录失败');
     expect((fields[1].element as HTMLInputElement).value).toBe(' 123 ');
+    await wrapper.get('.ride-details-fields input[data-ride-key="trainNumber"]').setValue(' D001 ');
+    await wrapper.get('.ride-details-fields input[data-ride-key="boardingPlatform"]').setValue(' 2站台 ');
+    await wrapper.get('.ride-details-fields select[data-ride-key="fareCurrency"]').setValue('MOP');
+    await wrapper.get('.ride-details-fields input[data-ride-key="fareAmount"]').setValue('320');
     await wrapper.get('.saved-prompt form').trigger('submit');
     expect(wrapper.emitted('vehicle')).toHaveLength(2);
-    await wrapper.setProps({ vehicleFeedback: { ok: true, message: '车辆信息已保存' } });
-    expect(wrapper.text()).toContain('车辆信息已保存');
+    expect(wrapper.emitted('vehicle')?.[1]).toEqual([
+      'saved-123',
+      { model: 'A型', number: '123', formation: '12F' },
+      { trainNumber: 'D001', boardingPlatform: '2站台', fare: { amount: '320', currency: 'MOP' } },
+    ]);
+    await wrapper.setProps({ vehicleFeedback: { ok: true, message: '车辆与乘车信息已保存' } });
+    expect(wrapper.get('.form-actions .save-feedback.is-ok').text()).toContain('车辆与乘车信息已保存');
+    expect((wrapper.get('.ride-details-fields input[data-ride-key="trainNumber"]').element as HTMLInputElement).value).toBe(' D001 ');
     await wrapper.get('.saved-prompt > button').trigger('click');
     expect(wrapper.emitted('restart')).toHaveLength(1);
     await wrapper.setProps({ saved: null });
