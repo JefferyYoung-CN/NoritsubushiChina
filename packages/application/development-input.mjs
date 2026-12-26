@@ -164,7 +164,14 @@ export async function decodeApplicationEnvelope(input, expectedSha256, coordinat
   // that the section-closure review is bound to. `derived` therefore overrides only the
   // filenames it names and never weakens the source archive record.
   const derived = envelope.derived === undefined ? undefined : object(envelope.derived, 'derived');
-  if (derived !== undefined) fields(derived, [], ['reader-payload.json', 'coordinates'], 'derived');
+  if (derived !== undefined) {
+    fields(derived, [], ['reader-payload.json', 'coordinates', 'section_geometry'], 'derived');
+    if (derived.section_geometry !== undefined) {
+      const geometryRef = object(derived.section_geometry, 'derived.section_geometry');
+      fields(geometryRef, ['url', 'bytes', 'sha256'], [], 'derived.section_geometry');
+      text(geometryRef.url, 'derived.section_geometry.url', 2000);
+    }
+  }
   for (const [key, filename] of Object.entries({ dataUse: 'data-use.json', reader: 'reader-payload.json',
     suspensions: 'suspensions.json', license: 'LICENSE-OSM.md' })) {
     const raw = text(envelope[key], key, 4 * 1024 * 1024);

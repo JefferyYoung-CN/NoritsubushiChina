@@ -95,7 +95,7 @@ describe('App user flows', () => {
   });
   test('默认显示乘车记录，不显示概览和图片页签或面板', async () => {
     const wrapper = render(); await flushPromises();
-    expect(wrapper.findAll('[role="tab"]').map(node => node.text())).toEqual(['乘车记录', '查看记录', '统计', '补录', '数据管理']);
+    expect(wrapper.findAll('[role="tab"]').map(node => node.text())).toEqual(['乘车记录', '查看记录', '统计', '地图', '补录', '数据管理']);
     expect(wrapper.get('#tab-advanced').attributes('aria-selected')).toBe('true');
     expect(wrapper.get('#tab-advanced').attributes('tabindex')).toBe('0');
     expect(wrapper.findAll('[role="tabpanel"]').map(node => node.attributes('id'))).toEqual(['panel-advanced']);
@@ -210,7 +210,7 @@ describe('App user flows', () => {
     expect(document.activeElement).toBe(wrapper.get('[role="alert"]').element);
     await wrapper.get('[role="alert"] button').trigger('click'); await flushPromises();
     expect(mocks.load).toHaveBeenCalledTimes(2); expect(mocks.open).toHaveBeenCalledTimes(1);
-    expect(wrapper.findAll('[role="tab"]')).toHaveLength(5);
+    expect(wrapper.findAll('[role="tab"]')).toHaveLength(6);
     expect(document.activeElement).toBe(wrapper.get('[aria-label="数据已就绪"]').element);
   });
   test('valid empty network shows empty state and no fabricated counts', async () => {
@@ -224,7 +224,7 @@ describe('App user flows', () => {
   test('workspace opens after loading; records and advanced entry require no pre-existing trip', async () => {
     const wrapper = render(); await flushPromises();
     expect(mocks.open).toHaveBeenCalledOnce(); expect(mocks.calculate).not.toHaveBeenCalled();
-    for (const id of ['records', 'saved', 'stats', 'backup', 'advanced']) expect(wrapper.get(`#tab-${id}`).attributes('aria-disabled')).toBeUndefined();
+    for (const id of ['records', 'saved', 'stats', 'map', 'backup', 'advanced']) expect(wrapper.get(`#tab-${id}`).attributes('aria-disabled')).toBeUndefined();
     await wrapper.get('#tab-records').trigger('click'); await flushPromises();
     expect(wrapper.find('#record-note').exists()).toBe(false);
     expect(wrapper.find('button[type="submit"]').exists()).toBe(false);

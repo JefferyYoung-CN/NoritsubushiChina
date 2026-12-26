@@ -29,6 +29,7 @@ export interface TransitNetwork {
   }>[];
   readonly lines: readonly Readonly<Period & {
     id: string; name: string; isLoop: boolean; foldStationId?: string | null;
+    readonly color?: string | null;
     directions: readonly Direction[];
   }>[];
   readonly sections: readonly Readonly<Period & {

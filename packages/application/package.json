@@ -18,6 +18,7 @@
     "./records": { "types": "./records.d.mts", "import": "./records.mjs" },
     "./reduced-input": { "types": "./reduced-input.d.mts", "import": "./reduced-input.mjs" },
     "./service-alignment": { "import": "./service-alignment.mjs" },
+    "./section-geometry": { "types": "./section-geometry.d.mts", "default": "./section-geometry.mjs" },
     "./simple-cycle": { "types": "./simple-cycle.d.mts", "import": "./simple-cycle.mjs" },
     "./topology-mapping": { "types": "./topology-mapping.d.mts", "import": "./topology-mapping.mjs" },
     "./validation": { "types": "./validation.d.mts", "import": "./validation.mjs" }

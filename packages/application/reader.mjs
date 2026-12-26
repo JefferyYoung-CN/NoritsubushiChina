@@ -71,6 +71,7 @@ export function decodeReader(reader, context) {
   const lines = entities.physical_lines.map(row => {
     requireValue(typeof row.is_loop === 'boolean', 'E_FORMAT', 'physical_lines.is_loop', 'Expected boolean');
     return { id: identity(row, 'physical_lines'), name: text(row.name, 'physical_lines.name'),
+      color: row.color == null ? null : text(row.color, 'physical_lines.color'),
       ...period(row, 'physical_lines'), isLoop: row.is_loop, foldStationId: row.loop_fold_station_id,
       directions: directions(row.direction_labels, 'physical_lines.direction_labels') };
   });

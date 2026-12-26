@@ -90,7 +90,14 @@ export async function decodeReducedEnvelope(input, expectedSha256, coordinates) 
   }
 
   const derived = envelope.derived === undefined ? undefined : object(envelope.derived, 'derived');
-  if (derived !== undefined) fields(derived, [], ['reader-payload.json', 'coordinates'], 'derived');
+  if (derived !== undefined) {
+    fields(derived, [], ['reader-payload.json', 'coordinates', 'section_geometry'], 'derived');
+    if (derived.section_geometry !== undefined) {
+      const geometryRef = object(derived.section_geometry, 'derived.section_geometry');
+      fields(geometryRef, ['url', 'bytes', 'sha256'], [], 'derived.section_geometry');
+      text(geometryRef.url, 'derived.section_geometry.url', 2000);
+    }
+  }
   const parts = await verifiedFiles(envelope, manifest, derived);
   const sourceUse = parsed(parts.sourceUse, 'sourceUse');
   requireValue(sourceUse.source_status === SIMULATED, 'E_SOURCE_STATUS', 'sourceUse.source_status',

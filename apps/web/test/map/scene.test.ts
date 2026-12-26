@@ -170,3 +170,16 @@ describe('区间状态推导（复用 date-view 的 sectionStatus）', () => {
     expect(scene.sections).toEqual([]);
   });
 });
+
+it('independent multi-point geometry retains line color and missing tracks stay straight', () => {
+  const base = twoStationNetwork();
+  const network = { ...base, lines: base.lines.map(line => ({ ...line, color: '#123456' })) };
+  const sectionGeometry = new Map([['sec1', [[10, 20], [10.5, 21], [11, 20]] as const]]);
+  const scene = readyScene({ network, ...BASE, sectionGeometry });
+  expect(scene.sections[0].points).toHaveLength(3);
+  expect(scene.sections[0]).toMatchObject({ geometryState: 'osm-track', lineColor: '#123456' });
+  expect(scene.geometrySummary).toEqual({ total: 1, trackCount: 1, fallbackCount: 0 });
+  const fallback = readyScene({ network, ...BASE, sectionGeometry: new Map() });
+  expect(fallback.sections[0].geometryState).toBe('fallback-straight');
+  expect(fallback.sections[0].points).toHaveLength(2);
+});

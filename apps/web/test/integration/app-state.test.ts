@@ -1,7 +1,7 @@
 /**
  * 视图切换、可用性与日期边界。
  *
- * App.vue 只做协调：五个视图、键盘左右切换（含回绕）、缺网络/缺工作区/缺日期的
+ * App.vue 只做协调：六个视图、键盘左右切换（含回绕）、缺网络/缺工作区/缺日期的
  * 可读禁用原因、以及 1997-01-01～知识截止日的硬边界都在这里验证。
  */
 import { describe, expect, test } from 'vitest';
@@ -13,11 +13,11 @@ import {
 const K = { knowledgeThrough: '2030-12-31' };
 const open = { hasNetwork: true, workspaceOpen: true, hasTrip: true };
 
-describe('五视图与键盘切换', () => {
-  test('恰好五个视图、标签唯一，且不随构建环境隐藏', () => {
-    expect(VIEWS.map(view => view.id)).toEqual(['advanced', 'saved', 'stats', 'records', 'backup']);
-    expect(VIEWS.map(view => view.label)).toEqual(['乘车记录', '查看记录', '统计', '补录', '数据管理']);
-    expect(new Set(VIEWS.map(view => view.label)).size).toBe(5);
+describe('六视图与键盘切换', () => {
+  test('恰好六个视图、标签唯一，且不随构建环境隐藏', () => {
+    expect(VIEWS.map(view => view.id)).toEqual(['advanced', 'saved', 'stats', 'map', 'records', 'backup']);
+    expect(VIEWS.map(view => view.label)).toEqual(['乘车记录', '查看记录', '统计', '地图', '补录', '数据管理']);
+    expect(new Set(VIEWS.map(view => view.label)).size).toBe(6);
     expect(viewLabel('advanced')).toBe('乘车记录');
     expect(viewLabel('records')).toBe('补录');
   });
@@ -25,7 +25,7 @@ describe('五视图与键盘切换', () => {
   test('左右切换越界回绕，未知当前值按首屏视图起算', () => {
     expect(stepView('advanced', 1)).toBe('saved');
     expect(stepView('records', 1)).toBe('backup');
-    expect(stepView('records', -1)).toBe('stats');
+    expect(stepView('records', -1)).toBe('map');
     expect(stepView('backup', 2)).toBe('saved');
     expect(stepView('unknown' as never, 1)).toBe('saved');
     expect(stepView('unknown' as never, 0)).toBe('advanced');
@@ -51,7 +51,7 @@ describe('viewAvailability', () => {
       .toEqual({ enabled: false, reason: '本地工作区尚未打开，无法进入' });
   });
 
-  test('网络未就绪时所有视图都禁用；就绪后五视图全部可用', () => {
+  test('网络未就绪时所有视图都禁用；就绪后六视图全部可用', () => {
     for (const view of VIEWS) {
       expect(viewAvailability(view.id, { ...open, hasNetwork: false }).enabled).toBe(false);
       expect(viewAvailability(view.id, open).enabled).toBe(true);
@@ -66,7 +66,7 @@ describe('viewAvailability', () => {
 
   test('所选日期无已验证快照时三个数据派生视图禁用且原因可读，备份不受影响', () => {
     const noSnapshot = { ...open, snapshotAvailable: false };
-    for (const view of ['records', 'stats', 'advanced'] as const) {
+    for (const view of ['records', 'stats', 'map', 'advanced'] as const) {
       const availability = viewAvailability(view, noSnapshot);
       expect(availability.enabled).toBe(false);
       expect(availability.reason).toContain('快照');

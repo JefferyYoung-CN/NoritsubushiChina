@@ -14,6 +14,7 @@
     "types": ["vite/client", "node"],
     "paths": {
       "@noritsubushi/application/coordinate-table": ["../../packages/application/coordinate-table.d.mts"],
+      "@noritsubushi/application/section-geometry": ["../../packages/application/section-geometry.d.mts"],
       "@noritsubushi/application/development-input": ["../../packages/application/development-input.d.mts"],
       "@noritsubushi/application/reduced-input": ["../../packages/application/reduced-input.d.mts"]
     }

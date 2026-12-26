@@ -6,7 +6,7 @@
  */
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 
-export type ActiveView = 'records' | 'saved' | 'stats' | 'backup' | 'advanced';
+export type ActiveView = 'records' | 'saved' | 'stats' | 'map' | 'backup' | 'advanced';
 
 export interface ViewEntry {
   readonly id: ActiveView;
@@ -16,13 +16,14 @@ export interface ViewEntry {
 }
 
 /**
- * 导航固定五个视图，顺序即键盘左右切换顺序（「乘车记录」为首屏主视图）。
+ * 导航固定六个视图，顺序即键盘左右切换顺序（「乘车记录」为首屏主视图）。
  * 「补录」（原基础记录）保留原职责，只降低视觉优先级，入口不隐藏、不随构建环境变化。
  */
 export const VIEWS: readonly ViewEntry[] = Object.freeze([
   Object.freeze({ id: 'advanced' as const, label: '乘车记录', needs: 'workspace' as const }),
   Object.freeze({ id: 'saved' as const, label: '查看记录', needs: 'workspace' as const }),
   Object.freeze({ id: 'stats' as const, label: '统计', needs: 'workspace' as const }),
+  Object.freeze({ id: 'map' as const, label: '地图', needs: 'workspace' as const }),
   Object.freeze({ id: 'records' as const, label: '补录', needs: 'workspace' as const }),
   Object.freeze({ id: 'backup' as const, label: '数据管理', needs: 'workspace' as const }),
 ]);

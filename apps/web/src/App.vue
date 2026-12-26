@@ -1,11 +1,4 @@
 <script setup lang="ts">
-/**
- * 根协调组件：加载真实封套、持 activeView 与会话/日期状态，并把各个面板接起来。
- *
- * 状态机与可用性判断在 integration/*（纯逻辑、可测）；这里只做协调、焦点与 aria-live 反馈。
- * 端口由 integration/workspace 用真实 createIdbBackend 打开，运行期不回落到 fake-storage；
- * 拓扑映射通过 workspace.calculate → recalculate(..., createMappedCompute()) 注入。
- */
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue';
 import type { TransitNetwork } from '../../../packages/application/reader.mjs';
 import { ATTRIBUTION } from '../../../packages/application/development-input.mjs';
@@ -45,11 +38,11 @@ import { pendingReasonLabel } from './integration/completion';
 import { describeRouteCompletion } from './integration/route-completion';
 import RecordRouteSelector from './records/RecordRouteSelector.vue';
 import DateField from './components/DateField.vue';
+import CompletionMapPanel from './map/CompletionMapPanel.vue';
+import { resolveAssetUrl } from './network-loader';
 import type { StatisticsScope } from './stats/statistics';
 import type { ThroughServicePair } from '../../../packages/application/topology-mapping.mjs';
 import { reviewedMapping } from '../.generated/reviewed-mapping';
-
-/** 生成器按目标快照键控；每条只用于该目标快照的统计。 */
 type ReviewedEntry = {
   readonly snapshots: readonly string[];
   readonly stationSplits: readonly { readonly retiredStationId: string; readonly targetStationIds: readonly string[] }[];
@@ -57,28 +50,22 @@ type ReviewedEntry = {
 };
 const reviewedTable: Readonly<Record<string, ReviewedEntry>> = reviewedMapping;
 const reviewedFor = (snapshotId: string): ReviewedEntry | undefined => reviewedTable[snapshotId];
-
 const props = defineProps<{ loadInput?: InputLoader }>();
 type LoadState = { kind: 'loading' } | { kind: 'ready'; overview: InputOverview }
   | { kind: 'error'; code: string; message: string; retryable: boolean };
 const state = shallowRef<LoadState>({ kind: 'loading' });
 const feedback = ref<InstanceType<typeof OverviewPanel>>();
 const network = shallowRef<TransitNetwork | null>(null);
-/**
- * 首屏就是「乘车记录」，一次乘车一条主记录；「补录」保留快速补录能力，
- * 但不再占首屏，也不再暗示它是完整乘车记录的主入口。
- */
 const view = ref<ActiveView>('advanced');
-/** 每个标签页自己的任务标题：首屏先给出「这一页要做什么」，品牌口号不再占用所有页面顶部。 */
 const pageCopy: Readonly<Record<ActiveView, { readonly title: string; readonly lead: string }>> = {
   advanced: { title: '乘车记录', lead: '一次乘车记成一条：选起点与首段线路，逐段接续到站，再保存完整径路。' },
   saved: { title: '查看记录', lead: '查看本机记录，补充备注或车辆信息，也可以删除记录。' },
+  map: { title: '地图', lead: '按日期预览线路真实线形与车站。' },
   stats: { title: '统计', lead: '按日期、范围与口径查看已乘坐与未乘坐情况。' },
   records: { title: '补录', lead: '只记起终点的快速补录：选物理线路和起终点，保存后按线路查看已乘与未乘区间。' },
   backup: { title: '数据管理', lead: '导出本机记录文件，或从备份整份恢复。' },
 };
 const page = computed(() => pageCopy[view.value]);
-/** 页脚固定署名（ODbL §4.3）：正文与链接都来自同一个常量，避免两处文案漂移。 */
 const COPYRIGHT_URL = 'https://www.openstreetmap.org/copyright';
 const attributionPrefix = ATTRIBUTION.slice(0, ATTRIBUTION.indexOf(COPYRIGHT_URL));
 const coordinateTableHref = computed(() => {
@@ -89,10 +76,6 @@ const session = shallowRef<WorkspaceState>({ phase: 'idle', message: '', errorCo
 const status = ref('');
 const busy = ref(false);
 const savedRecordId = ref('');
-/**
- * 最近一次补录保存的回执快照：保存成功后立刻取工作区返回值，避免随后的重算把它清成 null，
- * 面板才能稳定拿到「实际写了几段」。
- */
 const lastSave = ref<LastSave | null>(null);
 const advancedSaved = ref<{ recordId: string; message: string; occurredOn: string } | null>(null);
 const advancedError = ref('');
@@ -103,7 +86,11 @@ let editFeedbackSeq = 0;
 const snapshotError = ref('');
 const statsScope = ref<StatisticsScope>({ basis: 'mileage', area: 'all', includeRetired: true });
 let loadedNetworks: LoadedNetwork | undefined;
-const pageDates = ref<Record<ActiveView, string>>({ records: '', saved: '', stats: '', backup: '', advanced: '' });
+const pageDates = ref<Record<ActiveView, string>>({ records: '', saved: '', stats: '', map: '', backup: '', advanced: '' });
+const activeSectionGeometry = computed(() => network.value
+  ? loadedNetworks?.sectionGeometries?.get(network.value.snapshotId)?.sections ?? null : null);
+const sectionGeometryTableHref = computed(() => overview.value?.sectionGeometryTableUrl
+  ? resolveAssetUrl(import.meta.env.BASE_URL, overview.value.sectionGeometryTableUrl) : null);
 const onDate = computed(() => pageDates.value[view.value]);
 const trip = ref({ fromStationId: '', toStationId: '', physicalLineId: '' });
 let loader: NetworkLoader | undefined;
@@ -117,20 +104,10 @@ const { state: backup, exportBackup, inspectImport, confirmImport, cancelImport,
   // 导入后重算：组合式函数在其后初始化，用惰性箭头避免 setup 期就求值。
   afterImport: () => recalculate(),
 });
-
-/**
- * AdvancedPanel 是真实文件，直接静态 import：不再用 glob 兜底，
- * 让缺失/契约漂移在类型检查与构建期暴露，而不是运行期静默降级。
- */
-
 const overview = computed(() => (state.value.kind === 'ready' ? state.value.overview : null));
 const error = computed(() => (state.value.kind === 'error'
   ? { code: state.value.code, message: state.value.message, retryable: state.value.retryable } : null));
 const workspaceOpen = computed(() => session.value.snapshot !== null);
-/**
- * 会话级操作（重算/自动补算/保存与重试）收在 integration/session-actions：
- * 失败提示按「实际操作」说话，按钮与操作一一对应；App 这里只负责把它接到面板上。
- */
 const { calculating, failure, failureAction, unsavedNotice, addRecord, recalculate,
   autoRecalculateIfStale, resetForReload, resetAutoAttempt, invalidate } = useSessionActions({
   workspace: () => workspace,
@@ -142,22 +119,13 @@ const { calculating, failure, failureAction, unsavedNotice, addRecord, recalcula
   retryWorkspace: () => { void retryWorkspace(); },
   busy, status, session, lastSave, savedRecordId,
 });
-/**
- * 反馈预填用的错误码：按「最贴近用户所遇问题」的顺序取——加载失败的错误码、工作区操作失败的
- * 错误码，最后才是会话级错误码；都没有就如实留空，由预填写「无」。
- */
 const feedbackErrorCode = computed(() => error.value?.code ?? failure.value?.code ?? session.value.errorCode ?? null);
-/** 日期控件可达区间：各包声明覆盖范围的并集，而不是当前选中包的知识截止日。 */
 const coverage = computed<CoverageWindow | null>(() => (loadedNetworks
   ? coverageWindow(loadedNetworks.coverage)
   : (network.value ? { min: EARLIEST_DATE, max: network.value.knowledgeThrough } : null)));
 const bounds = computed(() => dateBounds(coverage.value, onDate.value));
-
-/** 乘车记录面板需要的当日候选线路形状（ServiceCandidate），与记录面板的下拉选项分开。 */
 const advancedServices = computed<readonly ServiceCandidate[]>(() =>
   (network.value ? serviceCandidates(network.value, onDate.value) : []));
-
-/** 统计派生里的 pending 只有原因码；面板展示需要统一文案，注入时补齐 message。 */
 const advancedPending = computed<readonly PendingItem[]>(() =>
   (session.value.snapshot?.derived?.pending ?? []).map(row => ({ ...row, message: pendingReasonLabel(row.reason) })));
 const tripResult = computed(() => {
@@ -168,10 +136,6 @@ const tripResult = computed(() => {
 const tripView = computed(() => (tripResult.value?.ok ? tripResult.value.view : null));
 const tripMessage = computed(() => (tripResult.value && !tripResult.value.ok ? tripResult.value.message : ''));
 const expected = computed(() => currentCalculation(onDate.value, network.value?.snapshotId ?? ''));
-/**
- * 线路图的完乘三态：直接读工作区快照里的单一派生（总体完乘并集已按乘车日期截断），
- * 重算中或结果对不上时只给中性线，不把「不知道」画成「未乘坐」。
- */
 const routeCompletion = computed(() => describeRouteCompletion({ derived: session.value.snapshot?.derived ?? null,
   calculation: session.value.snapshot?.calculation ?? null, expected: expected.value, busy: busy.value,
   phase: session.value.phase }));
@@ -182,7 +146,6 @@ const calculation = computed(() => {
   return { ...view, kind: 'running' as const, message: `正在计算 ${expected.value.onDate} 的统计…`, retryable: false };
 });
 const statsData = computed(() => (session.value.snapshot?.derived?.statistics ?? null) as StatisticsData | null);
-/** 运营商/线路维度是体验增强；数据缺失时保持为空，不伪造分组。 */
 const statsDimensions = computed(() => {
   const current = network.value;
   const derived = session.value.snapshot?.derived ?? null;
@@ -192,9 +155,7 @@ const cityNames = computed(() => new Map((network.value?.cities ?? []).map(city 
 const entryViews = VIEWS;
 const availability = computed(() => entryViews.map(entry => ({ ...entry, ...viewAvailability(entry.id, { hasNetwork: overview.value !== null, workspaceOpen: workspaceOpen.value, hasTrip: tripView.value !== null, snapshotAvailable: entry.id !== view.value || !snapshotError.value }) })));
 const throughServicePairs = computed(() => (network.value ? reviewedFor(network.value.snapshotId)?.throughServicePairs ?? [] : []));
-/** 直通线路对的用户可见说明：只显示线路名，内部 id 不进入文案。 */
 const throughPairNote = computed(() => throughPairText(network.value, throughServicePairs.value));
-/** 当前选中封套自己声明的覆盖窗口（不是各包并集），用于说明这一页覆盖哪些日期。 */
 const envelopeCoverage = computed(() => {
   const current = network.value;
   if (!current) return null;
@@ -202,14 +163,11 @@ const envelopeCoverage = computed(() => {
   const entry = (loadedNetworks?.index?.entries ?? []).find(row => row.snapshotId === current.snapshotId);
   return entry ? { from: entry.coverageFrom, to: entry.coverageTo } : null;
 });
-/** 业务日超出全网复核范围时，使用包内指明的局部范围。 */
 const notice = computed(() => (overview.value
   ? envelopeNotice({ sourceKind: overview.value.sourceKind, snapshotId: overview.value.snapshotId,
     onDate: onDate.value, coverage: envelopeCoverage.value, preview: network.value?.sourceUse?.preview })
   : null));
-/** 顶栏常显的来源标签：所有标签页都可见，状态区不重复同一句。 */
 const sourceBadge = computed(() => (overview.value ? sourceLabel(overview.value.sourceKind) : ''));
-
 async function readInput(signal: AbortSignal): Promise<{ overview: InputOverview; network: TransitNetwork | null }> {
   if (props.loadInput) return { overview: await props.loadInput(signal), network: null };
   loader ??= createNetworkLoader({ assets: networkAssets(), baseUrl: import.meta.env.BASE_URL });
@@ -217,9 +175,8 @@ async function readInput(signal: AbortSignal): Promise<{ overview: InputOverview
   if (next.kind === 'error') throw next.error;
   if (next.kind !== 'ready') throw new Error('E_ABORT');
   loadedNetworks = next.data;
-  return { overview: toOverview(next.data.network), network: next.data.network };
+  return { overview: toOverview(next.data.network, next.data.sectionGeometries?.get(next.data.network.snapshotId)?.url), network: next.data.network };
 }
-
 async function load(moveFocus = false): Promise<void> {
   const id = ++requestId;
   active?.abort();
@@ -240,7 +197,7 @@ async function load(moveFocus = false): Promise<void> {
     state.value = { kind: 'ready', overview: result.overview };
     if (result.network) {
       network.value = result.network;
-      // 五个视图共用同一个默认业务日期：浏览器本地「今天」，再夹到已加载包声明的覆盖窗口。
+      // 各视图共用同一个默认业务日期：浏览器本地「今天」，再夹到已加载包声明的覆盖窗口。
       const today = defaultDate(result.network);
       const clampWindow = loadedNetworks ? coverageWindow(loadedNetworks.coverage) : null;
       const initialDate = clampWindow ? clampToWindow(today, clampWindow) : today;
@@ -264,7 +221,6 @@ async function load(moveFocus = false): Promise<void> {
     if (!disposed && id === requestId) feedback.value?.focusFeedback(state.value.kind === 'error' ? 'error' : 'loaded');
   }
 }
-
 function ensureWorkspace(): Workspace | undefined {
   if (!workspace) {
     workspace = createWorkspace({ indexedDB: globalThis.indexedDB,
@@ -273,7 +229,6 @@ function ensureWorkspace(): Workspace | undefined {
   }
   return workspace;
 }
-
 async function openView(next: ActiveView): Promise<void> {
   const entry = availability.value.find(row => row.id === next);
   if (!entry?.enabled) { status.value = entry?.reason || '该视图暂不可用'; return; }
@@ -295,7 +250,6 @@ async function openView(next: ActiveView): Promise<void> {
   // 回到统计相关页面时再核对一次；同一输入不会重复触发（去重键在 session-actions）。
   await autoRecalculateIfStale();
 }
-
 async function retryWorkspace(): Promise<void> {
   const next = await ensureWorkspace()!.retry();
   if (next.phase !== 'ready') { status.value = next.message; return; }
@@ -304,8 +258,6 @@ async function retryWorkspace(): Promise<void> {
   status.value = '本地工作区已打开；可显式重新计算统计';
   await autoRecalculateIfStale();
 }
-
-/** 方向键切 tab 时跳过 aria-disabled 视图（stepView 本身保持纯索引语义，其断言不变）。 */
 function nextEnabledView(from: ActiveView, delta: number): ActiveView {
   let candidate = stepView(from, delta);
   for (let guard = 0; guard < availability.value.length; guard += 1) {
@@ -315,7 +267,6 @@ function nextEnabledView(from: ActiveView, delta: number): ActiveView {
   }
   return from;
 }
-
 function onTabKey(event: KeyboardEvent): void {
   const delta = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
   if (delta === 0) return;
@@ -328,12 +279,10 @@ function onTabKey(event: KeyboardEvent): void {
   // openView 在目标不可用（或已被忙状态改走）时会提前返回而 view 不变；那时不能动焦点。
   if (view.value === target) document.getElementById(`tab-${target}`)?.focus();
 }
-
 async function setDate(next: string): Promise<void> {
   pageDates.value[view.value] = coverage.value ? clampToWindow(next, coverage.value) : clampDate(next, network.value);
   await selectDate(true);
 }
-
 async function selectDate(recompute: boolean): Promise<void> {
   snapshotError.value = '';
   if (loader && loadedNetworks) {
@@ -342,7 +291,7 @@ async function selectDate(recompute: boolean): Promise<void> {
       const selectedNetwork = loadedNetworks.networks.get(selected.snapshotId);
       if (!selectedNetwork) throw new Error('已验证快照内容缺失');
       network.value = selectedNetwork;
-      state.value = { kind: 'ready', overview: toOverview(selectedNetwork) };
+      state.value = { kind: 'ready', overview: toOverview(selectedNetwork, loadedNetworks.sectionGeometries?.get(selectedNetwork.snapshotId)?.url) };
     } catch {
       // 失败时不切换 network；清掉依赖旧网络的临时行程选择，并在提示里给出仍生效的快照身份。
       trip.value = { fromStationId: '', toStationId: '', physicalLineId: '' };
@@ -355,7 +304,6 @@ async function selectDate(recompute: boolean): Promise<void> {
   if (recompute) status.value = `当前页日期为 ${onDate.value}`;
   if (recompute && !snapshotError.value) await recalculate();
 }
-
 async function removeRecord(layer: RecordLayer, id: string): Promise<void> {
   if (busy.value) return;
   busy.value = true;
@@ -367,7 +315,6 @@ async function removeRecord(layer: RecordLayer, id: string): Promise<void> {
   } else status.value = next.message;
   busy.value = false;
 }
-
 async function editRecord(layer: RecordLayer, id: string, patch: RecordMetadata): Promise<void> {
   if (busy.value) return;
   busy.value = true;
@@ -383,7 +330,6 @@ async function editRecord(layer: RecordLayer, id: string, patch: RecordMetadata)
     busy.value = false;
   }
 }
-
 async function saveVehicle(id: string, details: VehicleDetails, rideDetails?: RideDetails): Promise<void> {
   if (busy.value || advancedSaved.value?.recordId !== id) return;
   busy.value = true;
@@ -399,7 +345,6 @@ async function saveVehicle(id: string, details: VehicleDetails, rideDetails?: Ri
       ? '车辆与乘车信息已保存，可在「查看记录」中查看和修改。' : `${next.message} 可重试保存附加信息；乘车记录已保留。` };
   } finally { busy.value = false; }
 }
-
 async function onAdvancedSave(payload: unknown): Promise<void> {
   const current = network.value;
   if (!current || busy.value || snapshotError.value) { status.value = '网络或日期尚未就绪，乘车记录未保存'; return; }
@@ -430,19 +375,15 @@ async function onAdvancedSave(payload: unknown): Promise<void> {
     busy.value = false;
   }
 }
-
 function onAdvancedDelete(record: { layer: RecordLayer; recordId: string }): void {
   void removeRecord(record.layer, record.recordId);
 }
-
 function restartAdvanced(): void {
   advancedSaved.value = null; advancedError.value = ''; vehicleFeedback.value = null; savedVehicleOnPrompt = false;
 }
-
 onMounted(() => { document.title = '乘车记录 · NoritsubushiCN'; void load(); });
 onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(activeTimer); invalidate(); loader?.dispose(); workspace?.dispose(); });
 </script>
-
 <template>
   <a class="skip-link" href="#content">跳至主要内容</a>
   <header class="masthead">
@@ -465,7 +406,6 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
       <h1 id="page-title">{{ page.title }}</h1>
       <p class="page-lead">{{ page.lead }}</p>
     </header>
-
     <p class="sr-only" role="status" aria-live="polite">{{ status }}</p>
     <OverviewPanel ref="feedback" :loading="state.kind === 'loading'" :overview="overview" :error="error" :notice="notice" @reload="load(true)" />
     <p v-if="session.phase === 'opening'" class="app-status" role="status">正在打开本地工作区…</p>
@@ -474,9 +414,6 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
     <!-- 待重试的保存载荷在自己的生命周期里：工作区横幅被后续成功操作清空后，入口仍然在。 -->
     <div v-if="unsavedNotice" class="app-error" role="alert">{{ unsavedNotice.message }} <button type="button" class="small" @click="unsavedNotice.run()">重试保存</button></div>
     <p v-if="snapshotError" class="app-error" role="alert">{{ snapshotError }}</p>
-
-
-
     <div v-if="state.kind === 'ready'" :id="`panel-${view}`" role="tabpanel" :aria-labelledby="`tab-${view}`">
       <SnapshotSummary v-if="view === 'stats' && overview" :overview="overview" :coverage="envelopeCoverage" />
       <div v-if="view === 'records' || view === 'advanced'" class="page-toolbar">
@@ -497,7 +434,6 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
         :alert="failure?.operation === 'save-basic' ? { message: failure.message, retryable: failure.retryable, action: 'save' } : null"
         @add="addRecord" @retry-calculation="recalculate" />
     </template>
-
     <template v-else-if="view === 'saved' && network">
       <SavedRecordsPanel :network="network" :facts="session.snapshot?.facts ?? { basic: [], advanced: [] }"
         :busy="busy" :edit-feedback="editFeedback" @remove="removeRecord" @edit="editRecord" />
@@ -506,13 +442,17 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
       <StatsPanel :data="statsData" :dimensions="statsDimensions" :calculation="calculation" :city-names="cityNames" :busy="busy || !!snapshotError"
         :on-date="bounds.onDate" :min-date="bounds.min" :max-date="bounds.max" :scope="statsScope" @update:scope="statsScope = $event" @recalculate="recalculate" @change-date="setDate" />
     </template>
-
+    <template v-else-if="view === 'map' && network">
+      <CompletionMapPanel :network="network" :on-date="pageDates.map" :min-date="bounds.min" :max-date="bounds.max"
+        :busy="busy || !!snapshotError" :derived="session.snapshot?.derived ?? null" :calculation="calculation"
+        :section-geometry="activeSectionGeometry" :city-names="cityNames" :source-kind="network.sourceKind"
+        :attribution="network.attribution" :snapshot-error="snapshotError" @change-date="setDate" @recalculate="recalculate" />
+    </template>
     <template v-else-if="view === 'backup'">
       <BackupPanel :state="backup" :exporting="busy" :today="pageDates.backup"
         @export="exportBackup" @import-file="inspectImport" @confirm="confirmImport" @cancel="cancelImport"
         @reset="dispatchBackup({ type: 'reset' })" />
     </template>
-
     <template v-else-if="view === 'advanced'">
       <AdvancedPanel v-if="network" :network="network" :on-date="onDate"
         :services="advancedServices" :pending="advancedPending" :saved="advancedSaved" :save-error="advancedError" :vehicle-feedback="vehicleFeedback"
@@ -525,7 +465,6 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
       <p class="note">{{ throughPairNote }}</p>
     </template>
     </div>
-
     <aside class="usage" aria-labelledby="usage-title">
       <h2 id="usage-title">使用范围</h2>
       <p>本页用于内部数据与工程验证，尚不具备正式发布条件。记录、统计、备份、乘车记录与地图功能仍需人工验收。</p>
@@ -536,8 +475,9 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
   <footer>
     <!-- ODbL 署名固定可见：无论数据是否加载完成，页脚都给出完整文案与可达链接。 -->
     <p class="app-attribution">{{ attributionPrefix }}<a :href="COPYRIGHT_URL" rel="noreferrer noopener" target="_blank">{{ COPYRIGHT_URL }}</a></p>
-    <p v-if="coordinateTableHref" class="app-attribution">
-      坐标数据按 ODbL 1.0 公开：<a :href="coordinateTableHref" download>下载坐标表</a>
+    <p v-if="coordinateTableHref || sectionGeometryTableHref" class="app-attribution">
+      坐标数据按 ODbL 1.0 公开：<a v-if="coordinateTableHref" :href="coordinateTableHref" download data-asset="coordinates">下载坐标表</a>
+      <a v-if="sectionGeometryTableHref" :href="sectionGeometryTableHref" download data-asset="section-geometry">下载线形表（ODbL）</a>
     </p>
     <span>线网数据概览</span>
     <FeedbackLink :snapshot-id="overview ? overview.snapshotId : null" :page="page.title" :error-code="feedbackErrorCode" />

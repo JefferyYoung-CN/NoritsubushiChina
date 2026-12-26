@@ -169,3 +169,107 @@ describe('尺寸与响应式', () => {
     expect(wrapper.findAll('.map-station')).toHaveLength(2);
   });
 });
+
+it('renders multi-point track color, fallback geometry and zoom/reset controls', async () => {
+  const base = twoStationNetwork();
+  const network = { ...base, lines: base.lines.map(line => ({ ...line, color: '#123456' })) };
+  const wrapper = mountMap({ network, sectionGeometry: new Map([['sec1', [[10, 20], [10.5, 21], [11, 20]] as const]]) });
+  const path = wrapper.get('.transit-map__section');
+  expect(path.attributes('data-geometry')).toBe('osm-track');
+  expect(path.attributes('stroke')).toBe('#123456');
+  expect(path.attributes('d')!.match(/L/g)).toHaveLength(2);
+  const viewport = wrapper.get('.transit-map__viewport');
+  const initial = viewport.attributes('transform');
+  const buttons = wrapper.findAll('button');
+  await buttons[0].trigger('click');
+  expect(viewport.attributes('transform')).not.toBe(initial);
+  await buttons[1].trigger('click');
+  expect(viewport.attributes('transform')).toBe(initial);
+  await buttons[0].trigger('click');
+  await buttons[2].trigger('click');
+  expect(viewport.attributes('transform')).toBe(initial);
+  await wrapper.setProps({ sectionGeometry: null });
+  expect(path.attributes('data-geometry')).toBe('fallback-straight');
+});
+
+
+describe('completion rendering', () => {
+  it('renders visible paths without section hit targets', () => {
+    const wrapper = mountMap();
+    expect(wrapper.findAll('.transit-map__sections path')).toHaveLength(1);
+    expect(wrapper.find('.transit-map__section-hit').exists()).toBe(false);
+    expect(wrapper.find('.transit-map__section-hits').exists()).toBe(false);
+  });
+
+  it('renders completion legends only when requested', async () => {
+    const wrapper = mountMap({ showCompletionLegend: true, showStationCompletionLegend: true, includeRetired: true });
+    const legend = wrapper.get('.map-legend');
+    for (const text of ['已乘坐', '未乘坐', '已完站', '未完站', '临时停运', '废线区间']) expect(legend.text()).toContain(text);
+    await wrapper.setProps({ showStationCompletionLegend: false, includeRetired: false });
+    expect(legend.text()).not.toContain('已完站');
+    expect(legend.text()).not.toContain('未完站');
+    expect(legend.text()).not.toContain('废线区间');
+    await wrapper.setProps({ showCompletionLegend: false });
+    expect(legend.findAll('.map-legend__item')).toHaveLength(3);
+  });
+
+  it('distinguishes visited and unvisited stations while preserving neutral appearance', async () => {
+    const wrapper = mountMap({ stations: [
+      { id: 's1', latitude: 10, longitude: 20, completion: 'visited' },
+      { id: 's2', latitude: 11, longitude: 21, completion: 'unvisited' },
+      { id: 'synthetic-neutral', latitude: 12, longitude: 22 },
+    ] });
+    const dots = wrapper.findAll('.map-station__dot');
+    expect(dots.map(dot => [dot.attributes('r'), dot.attributes('fill'), dot.attributes('stroke')]))
+      .toEqual([['5', '#0f766e', '#ffffff'], ['3.2', '#ffffff', '#94a3b8'], ['4', '#0f172a', '#0f766e']]);
+    await wrapper.setProps({ selectedStationId: 's1', highlightStationId: 's2' });
+    expect(dots[0].attributes('r')).toBe('6');
+    expect(dots[1].attributes('r')).toBe('5');
+  });
+
+  it('hides stations, labels, and station legend items when showStations is false', () => {
+    const wrapper = mountMap({ showStations: false, showCompletionLegend: true, showStationCompletionLegend: true });
+    expect(wrapper.findAll('.map-station')).toHaveLength(0);
+    expect(wrapper.findAll('.transit-map__label')).toHaveLength(0);
+    expect(wrapper.get('.map-legend').text()).not.toContain('车站');
+    expect(wrapper.get('.map-legend').text()).not.toContain('已完站');
+    expect(wrapper.get('svg desc').text()).not.toContain('个车站');
+  });
+
+  it('keeps finite pan/zoom transforms after pointer drag when DOMPoint uses prototype getters', async () => {
+    const wrapper = mountMap({ showStations: false });
+    const svg = wrapper.get('svg.transit-map__canvas').element as SVGSVGElement;
+    const makeDomPoint = (x: number, y: number) => Object.create({
+      get x() { return x; },
+      get y() { return y; },
+      matrixTransform() { return makeDomPoint(x, y); },
+    });
+    svg.getScreenCTM = (() => ({ inverse: () => ({}) })) as unknown as SVGSVGElement['getScreenCTM'];
+    svg.createSVGPoint = (() => {
+      let px = 0, py = 0;
+      return {
+        get x() { return px; }, set x(v: number) { px = v; },
+        get y() { return py; }, set y(v: number) { py = v; },
+        matrixTransform() { return makeDomPoint(px, py); },
+      };
+    }) as unknown as SVGSVGElement['createSVGPoint'];
+    svg.setPointerCapture = () => {};
+    svg.hasPointerCapture = () => false;
+    svg.releasePointerCapture = () => {};
+
+    const dispatchPointer = (type: string, clientX: number, clientY: number) => {
+      const event = new MouseEvent(type, { bubbles: true, button: 0, clientX, clientY });
+      Object.defineProperty(event, 'pointerId', { value: 1 });
+      svg.dispatchEvent(event);
+    };
+    dispatchPointer('pointerdown', 100, 100);
+    dispatchPointer('pointermove', 140, 120);
+    dispatchPointer('pointerup', 140, 120);
+    svg.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -120, deltaMode: 0, clientX: 200, clientY: 160 }));
+    await wrapper.vm.$nextTick();
+
+    const transform = wrapper.get('.transit-map__viewport').attributes('transform') ?? '';
+    expect(transform).not.toContain('NaN');
+    expect(transform).toMatch(/^translate\(-?\d+(?:\.\d+)? -?\d+(?:\.\d+)?\) scale\((?!1\))\d+(?:\.\d+)?\)$/);
+  });
+});

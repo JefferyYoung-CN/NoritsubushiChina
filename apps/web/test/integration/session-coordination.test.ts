@@ -349,29 +349,29 @@ describe('页签方向键的焦点跟随', () => {
   test('视图内容还没准备好时焦点已在新页签，且一次切换只产生一次焦点', async () => {
     const wrapper = render();
     await flushPromises();
-    // 先到补录页改日期；切到统计页会用自己的默认日期再排一次重算，视图准备需要等异步结果。
-    await wrapper.get('#tab-records').trigger('click');
+    // 先到地图页改日期；切到相邻统计页会用自己的默认日期再排一次重算，视图准备需要等异步结果。
+    await wrapper.get('#tab-map').trigger('click');
     await flushPromises();
-    await wrapper.get('#records-page-date').setValue('2024-06-11');
+    await wrapper.get('#map-page-date').setValue('2024-06-11');
     await flushPromises();
     expect(cfg.calculate).toHaveBeenCalledTimes(1);
 
     gateCalculations();
-    (wrapper.get('#tab-records').element as HTMLElement).focus();
-    expect(document.activeElement).toBe(wrapper.get('#tab-records').element);
+    (wrapper.get('#tab-map').element as HTMLElement).focus();
+    expect(document.activeElement).toBe(wrapper.get('#tab-map').element);
     const target = wrapper.get('#tab-stats').element;
     let focusCount = 0;
     target.addEventListener('focus', () => { focusCount += 1; });
 
     // 不等待任何 tick 就检查：焦点必须在事件处理里已经跟随。
-    void wrapper.get('#tab-records').trigger('keydown', { key: 'ArrowLeft' });
+    void wrapper.get('#tab-map').trigger('keydown', { key: 'ArrowLeft' });
     expect(document.activeElement).toBe(target);
-    // 内容确实还没切换（面板仍是补录页），焦点不是等视图准备完才动的。
-    expect(wrapper.find('#panel-records').exists()).toBe(true);
+    // 内容确实还没切换（面板仍是地图页），焦点不是等视图准备完才动的。
+    expect(wrapper.find('#panel-map').exists()).toBe(true);
 
     await flushPromises();
     expect(cfg.calculate).toHaveBeenCalledTimes(2);
-    expect(wrapper.find('#panel-records').exists()).toBe(false);
+    expect(wrapper.find('#panel-map').exists()).toBe(false);
     expect(wrapper.get('#tab-stats').attributes('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(target);
 

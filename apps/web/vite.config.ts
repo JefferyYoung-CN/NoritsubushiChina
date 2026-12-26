@@ -9,6 +9,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@noritsubushi/application/coordinate-table': appFile('coordinate-table.mjs'),
+      '@noritsubushi/application/section-geometry': appFile('section-geometry.mjs'),
       '@noritsubushi/application/development-input': appFile('development-input.mjs'),
       '@noritsubushi/application/reduced-input': appFile('reduced-input.mjs'),
     },

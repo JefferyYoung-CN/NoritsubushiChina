@@ -18,15 +18,16 @@ export interface InputOverview {
   readonly attribution: string;
   /** 独立公开的坐标表路径；未声明时为 null。 */
   readonly coordinateTableUrl: string | null;
+  readonly sectionGeometryTableUrl?: string | null;
 }
 
-export function toOverview(network: TransitNetwork): InputOverview {
+export function toOverview(network: TransitNetwork, sectionGeometryTableUrl: string | null = null): InputOverview {
   return Object.freeze({
     snapshotId: network.snapshotId, snapshotAsOf: network.snapshotAsOf,
     knowledgeThrough: network.knowledgeThrough, sourceKind: network.sourceKind,
     stationCount: network.stations.length, sectionCount: network.sections.length,
     serviceCount: network.services.length, cityNames: network.cities.map(city => city.name).join(' / '),
-    attribution: network.attribution,
+    attribution: network.attribution, sectionGeometryTableUrl,
     coordinateTableUrl: network.coordinateTable?.url ?? null,
   });
 }
