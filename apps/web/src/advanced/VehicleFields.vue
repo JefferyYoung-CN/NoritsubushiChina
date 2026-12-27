@@ -3,26 +3,26 @@ import { computed, ref, useId } from 'vue';
 import type { VehicleDetails, VehicleRef } from '../../../../packages/application/records.mjs';
 import SearchSelect from '../components/SearchSelect.vue';
 import VehicleAssociation from './VehicleAssociation.vue';
-import { useVehicleLibrary, type VehicleChoice } from './useVehicleLibrary';
+import VehicleQueryNotice from './VehicleQueryNotice.vue';
+import type { VehicleChoice } from './useVehicleLibrary';
+import { useVehicleLookup } from './useVehicleLookup';
 
 const props = defineProps<{ modelValue: VehicleDetails; vehicleRef?: VehicleRef; occurredOn?: string; disabled?: boolean }>();
 const emit = defineEmits<{
   'update:modelValue': [value: VehicleDetails];
   'update:vehicleRef': [value: VehicleRef];
 }>();
-const { available, library, state, load } = useVehicleLibrary();
 const fields = [
   { key: 'number', label: '车号' }, { key: 'model', label: '车型' }, { key: 'formation', label: '编成号' },
 ] as const;
 type Field = typeof fields[number]['key'];
 const query = ref('');
 const activeField = ref<Field | null>(null);
+const { available, pilot, state, load, selected, choices, truncated } = useVehicleLookup({
+  date: () => props.occurredOn ?? '', reference: () => props.vehicleRef, field: activeField, query,
+});
 const emptyOptions = [] as const;
 const id = useId();
-const selected = computed(() => props.vehicleRef && props.occurredOn
-  ? library.value?.resolve(props.occurredOn, props.vehicleRef) ?? null : null);
-const choices = computed(() => activeField.value && library.value && props.occurredOn
-  ? library.value.suggest(props.occurredOn, activeField.value, query.value, props.vehicleRef) : []);
 
 // Each list has its own identity. A chosen car also marks its train and model
 // as selected when either of those lists is opened.
@@ -49,7 +49,7 @@ function update(key: Field, value: string): void {
 function open(key: Field): void {
   if (props.disabled) return;
   activeField.value = key;
-  if (available) void load();
+  if (available && !pilot) void load();
 }
 function dismiss(): void {
   if (!props.disabled) emit('update:vehicleRef', { matchStatus: 'dismissed', modelId: null, trainId: null, carId: null });
@@ -63,6 +63,7 @@ const emptyText = computed(() => !props.occurredOn ? '请先确定乘车日期�
 <template>
   <fieldset :disabled="disabled" class="vehicle-fields">
     <legend>车辆信息（均可选）</legend>
+    <VehicleQueryNotice />
     <div class="vehicle-grid">
       <template v-for="field in fields" :key="field.key">
         <SearchSelect v-if="available" :id="`${id}-${field.key}`" :label="field.label"
@@ -80,6 +81,7 @@ const emptyText = computed(() => !props.occurredOn ? '请先确定乘车日期�
     <p :id="`${id}-hint`">{{ available ? '输入后从候选中选择，也可直接手填。选择车辆会保留原有手填内容。' : '只填知道的项目即可。' }}</p>
     <p v-if="available">按乘车日期查询。上线日期按批次推定，后续到货的车可能被提前列出。</p>
     <p v-if="activeField && state === 'loading'" role="status">正在加载车辆库…</p>
+    <p v-if="activeField && truncated" role="status">已显示前 20 个候选，请继续输入缩小范围。</p>
     <div v-if="activeField && state === 'error'" class="load-error">
       <p role="alert">车辆库加载失败，已填写的信息会保留。</p>
       <button type="button" :disabled="disabled" @click="load">重试车辆库加载</button>

@@ -1,9 +1,6 @@
 import { readonlyMap } from './integration/readonly-map';
-import {
-  decodeSectionGeometryTable,
-  sectionGeometryReferenceOf,
-  verifySectionGeometryBinding,
-} from '../../../packages/application/section-geometry.mjs';
+import { createNetworkGeometry } from './integration/network-geometry';
+import { sectionGeometryReferenceOf } from '../../../packages/application/section-geometry.mjs';
 /**
  * 从公共静态资产加载经过校验的开发封套，并建立全网快照索引。
  *
@@ -230,6 +227,7 @@ export interface NetworkLoaderOptions {
   readonly baseUrl?: string;
   readonly fetch?: typeof globalThis.fetch;
   readonly timeoutMs?: number;
+  readonly deferSectionGeometry?: boolean;
   /** 可注入的解码器，仅测试使用；生产路径必须使用真实校验。 */
   readonly decodeEnvelope?: (
     input: string,
@@ -239,16 +237,22 @@ export interface NetworkLoaderOptions {
   readonly now?: () => string;
 }
 
-export interface NetworkLoader {
-  getState(): NetworkLoadState;
-  subscribe(listener: (state: NetworkLoadState) => void): () => void;
+export interface NetworkSource {
+  ensureDate?(onDate: string, signal?: AbortSignal): Promise<void>;
   /** 发起加载；重复调用复用同一进行中请求。 */
   load(signal?: AbortSignal): Promise<NetworkLoadState>;
-  /** 仅在失败状态重试；成功或加载中直接返回当前状态。 */
-  retry(): Promise<NetworkLoadState>;
   /** 按业务日期选择快照身份；越界时抛出边界错误（E_SNAPSHOT/E_DATE）。 */
   select(onDate: string): SnapshotSelection;
+  loadSectionGeometry(snapshotId: string, signal?: AbortSignal): Promise<SectionGeometryLayer | null>;
+  sectionGeometryUrl(snapshotId: string): string | null;
   dispose(): void;
+}
+
+export interface NetworkLoader extends NetworkSource {
+  getState(): NetworkLoadState;
+  subscribe(listener: (state: NetworkLoadState) => void): () => void;
+  /** 仅在失败状态重试；成功或加载中直接返回当前状态。 */
+  retry(): Promise<NetworkLoadState>;
 }
 
 async function readAssetText(
@@ -298,6 +302,8 @@ export function createNetworkLoader(options: NetworkLoaderOptions): NetworkLoade
   let state: NetworkLoadState = { kind: 'idle' };
   let inflight: Promise<NetworkLoadState> | null = null;
   let controller: AbortController | null = null;
+  const geometry = createNetworkGeometry((url, signal) => readAssetText(resolveAssetUrl(options.baseUrl, url),
+    { fetch: fetchImpl, signal }));
 
   function emit(next: NetworkLoadState): void {
     state = next;
@@ -320,9 +326,7 @@ export function createNetworkLoader(options: NetworkLoaderOptions): NetworkLoade
     const geometryReferences = texts.map(sectionGeometryReferenceOf);
     const fetchReferences = (refs: typeof references) => Promise.all(refs.map(reference => reference === null
       ? null : readAssetText(resolveAssetUrl(options.baseUrl, reference.url), { fetch: fetchImpl, signal })));
-    const [coordinateTexts, geometryTexts] = await Promise.all([
-      fetchReferences(references), fetchReferences(geometryReferences),
-    ]);
+    const coordinateTexts = await fetchReferences(references);
     // 真实封套仍由 decodeApplicationEnvelope 校验，模拟封套只走 reduced 解码器；
     // 两条路径都不重复解码 reader，只按资产顺序校验摘要并保留完整 network。
     const envelopes = await Promise.all(
@@ -338,18 +342,13 @@ export function createNetworkLoader(options: NetworkLoaderOptions): NetworkLoade
           : decodeEnvelope(text, asset.sha256, coordinates);
       }),
     );
-    const sectionGeometries = new Map<string, SectionGeometryLayer>();
-    await Promise.all(envelopes.map(async (envelope, i) => {
-      const reference = geometryReferences[i];
-      const text = geometryTexts[i];
-      if (!reference || text == null) return;
-      const table = await decodeSectionGeometryTable(text, reference.sha256);
-      const bound = verifySectionGeometryBinding(envelope.network, table);
-      sectionGeometries.set(envelope.network.snapshotId, Object.freeze({
-        sections: readonlyMap(Object.entries(bound)), url: reference.url,
-        sha256: reference.sha256, sectionCount: table.sections.length,
-      }));
-    }));
+    geometry.sources.clear();
+    geometry.loaded.clear();
+    for (const [i, envelope] of envelopes.entries()) geometry.sources.set(envelope.network.snapshotId,
+      { network: envelope.network, reference: geometryReferences[i] ?? null });
+    if (!options.deferSectionGeometry) await Promise.all(envelopes.map(envelope =>
+      geometry.load(envelope.network.snapshotId, signal)));
+    const sectionGeometries = geometry.loaded;
     const entries = envelopes.map((envelope) =>
       (envelope.kind === 'reduced-input' ? snapshotEntryOfReduced(envelope) : snapshotEntryOf(envelope)));
     // 同一业务时点只能有一个活动真实封套；并列会让 selectSnapshotByDate 的
@@ -448,8 +447,11 @@ export function createNetworkLoader(options: NetworkLoaderOptions): NetworkLoade
       }
       return selectSnapshotByDate(state.data.index, onDate);
     },
+    loadSectionGeometry: geometry.load,
+    sectionGeometryUrl: (snapshotId) => geometry.sources.get(snapshotId)?.reference?.url ?? null,
     dispose() {
       controller?.abort();
+      geometry.dispose();
       listeners.clear();
     },
   };

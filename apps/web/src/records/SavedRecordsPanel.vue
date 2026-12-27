@@ -243,7 +243,7 @@ async function confirmDelete(): Promise<void> {
           <template v-if="record.layer === 'advanced'">
             <p v-if="record.vehicle" class="record-note">原车辆信息：{{ record.vehicle }}</p>
             <p v-if="hasVehicleDetails(record.vehicleDetails)" class="record-note">车型：{{ record.vehicleDetails!.model || '未填写' }} · 车号：{{ record.vehicleDetails!.number || '未填写' }} · 编成号：{{ record.vehicleDetails!.formation || '未填写' }}</p>
-            <VehicleAssociation v-if="record.vehicleRef" :vehicle-ref="record.vehicleRef" :occurred-on="record.onDate" />
+            <VehicleAssociation v-if="record.vehicleRef" lazy :vehicle-ref="record.vehicleRef" :occurred-on="record.onDate" />
             <button type="button" class="quiet details-toggle" :aria-expanded="expanded.has(record.id)"
               :disabled="busy" @click="toggleDetails(record.id)">{{ expanded.has(record.id) ? '收起详情' : '查看详情' }}</button>
             <div v-if="expanded.has(record.id)" class="record-details">

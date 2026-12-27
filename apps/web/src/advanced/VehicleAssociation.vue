@@ -1,21 +1,40 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue';
+import { onMounted, onUnmounted, ref, watch } from 'vue';
 import type { VehicleRef } from '../../../../packages/application/records.mjs';
-import { useVehicleLibrary } from './useVehicleLibrary';
+import { useVehicleLookup } from './useVehicleLookup';
 
-const props = defineProps<{ vehicleRef: VehicleRef; occurredOn: string }>();
-const { available, library, state, load } = useVehicleLibrary();
+const props = defineProps<{ vehicleRef: VehicleRef; occurredOn: string; lazy?: boolean }>();
+const root = ref<HTMLElement>();
+const waiting = ref(import.meta.env.VITE_TRANSIT_PILOT === '1' && props.lazy === true
+  && typeof IntersectionObserver !== 'undefined');
+let observer: IntersectionObserver | undefined;
+const { available, pilot, associationState: state, selected: choice, resolve: load } = useVehicleLookup({
+  date: () => waiting.value ? '' : props.occurredOn,
+  reference: () => waiting.value ? undefined : props.vehicleRef,
+});
+onMounted(() => {
+  if (!waiting.value || !root.value) return;
+  observer = new IntersectionObserver(entries => {
+    if (!entries.some(entry => entry.isIntersecting)) return;
+    waiting.value = false;
+    observer?.disconnect();
+  }, { rootMargin: '200px' });
+  observer.observe(root.value);
+});
+watch(() => props.lazy, lazy => {
+  if (!lazy) { waiting.value = false; observer?.disconnect(); }
+});
+onUnmounted(() => observer?.disconnect());
 watch(() => props.vehicleRef.matchStatus, status => {
-  if (status === 'matched' && available) void load();
+  if (!pilot && status === 'matched' && available) void load();
 }, { immediate: true });
-const choice = computed(() => props.vehicleRef.matchStatus === 'matched' && props.occurredOn
-  ? library.value?.resolve(props.occurredOn, props.vehicleRef) ?? null : null);
 </script>
 
 <template>
-  <div class="vehicle-association">
+  <div ref="root" class="vehicle-association">
     <p v-if="vehicleRef.matchStatus === 'dismissed'">已解除车辆关联，手填资料继续保留。</p>
     <p v-else-if="!available">车辆库暂不可用，已保存的关联会保留。</p>
+    <p v-else-if="waiting">车辆关联将在显示时读取。</p>
     <p v-else-if="state === 'loading' || state === 'idle'" role="status">正在读取车辆关联…</p>
     <template v-else-if="state === 'error'">
       <p>车辆关联暂时无法读取，已保存的关联会保留。</p>

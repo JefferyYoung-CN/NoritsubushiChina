@@ -12,7 +12,9 @@ test('保存提示常驻且成功、失败与重复提交更新播报，校验�
     saved: { recordId: 'r1', message: '本次乘车已保存。', occurredOn: '2026-10-15' },
   } });
   wrappers.push(wrapper);
-  const status = wrapper.get('[aria-live="polite"]');
+  // With a vehicle library each dropdown has its own live region before the save feedback.
+  const saveStatus = '.form-actions > [role="status"][aria-live="polite"]';
+  const status = wrapper.get(saveStatus);
   const alert = wrapper.get('[role="alert"]');
   expect(status.text()).toBe('');
   expect(alert.text()).toBe('');
@@ -20,7 +22,7 @@ test('保存提示常驻且成功、失败与重复提交更新播报，校验�
   await wrapper.get('form').trigger('submit');
   await wrapper.setProps({ feedback: { ok: true, message: '车辆与乘车信息已保存' } });
   await flushPromises();
-  expect(wrapper.get('[aria-live="polite"]').element).toBe(status.element);
+  expect(wrapper.get(saveStatus).element).toBe(status.element);
   expect(status.text()).toBe('车辆与乘车信息已保存');
   await wrapper.setProps({ feedback: { ok: false, message: '保存失败' } });
   await flushPromises();

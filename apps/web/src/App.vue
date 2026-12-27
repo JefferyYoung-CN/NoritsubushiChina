@@ -2,8 +2,11 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue';
 import type { TransitNetwork } from '../../../packages/application/reader.mjs';
 import { ATTRIBUTION } from '../../../packages/application/development-input.mjs';
-import { errorFeedback, networkAssets, toOverview, type InputLoader, type InputOverview } from './input';
-import { resolveAssetUrl, createNetworkLoader, type LoadedNetwork, type NetworkLoader } from './network-loader';
+import { errorFeedback, type InputLoader, type InputOverview } from './input';
+import type { LoadedNetwork, NetworkSource } from './network-loader';
+import { assetHref } from './transit-pilot';
+import { loadNetworkInput, networkOverview, reviewedFor } from './integration/network-input';
+import { useMapGeometry } from './integration/use-map-geometry';
 import { PAGE_COPY, EARLIEST_DATE, clampDate, clampToWindow, coverageWindow, dateBounds, defaultDate, envelopeNotice, sourceLabel, stepView, VIEWS, viewAvailability, type ActiveView, type CoverageWindow } from './integration/app-state';
 import { serviceCandidates } from './integration/trip';
 import { buildPhysicalTrip } from './records/physical-route';
@@ -39,15 +42,6 @@ import { describeRouteCompletion } from './integration/route-completion';
 import RecordRouteSelector from './records/RecordRouteSelector.vue';
 import DateField from './components/DateField.vue';
 import CompletionMapPanel from './map/CompletionMapPanel.vue';
-import type { ThroughServicePair } from '../../../packages/application/topology-mapping.mjs';
-import { reviewedMapping } from '../.generated/reviewed-mapping';
-type ReviewedEntry = {
-  readonly snapshots: readonly string[];
-  readonly stationSplits: readonly { readonly retiredStationId: string; readonly targetStationIds: readonly string[] }[];
-  readonly throughServicePairs: readonly ThroughServicePair[];
-};
-const reviewedTable: Readonly<Record<string, ReviewedEntry>> = reviewedMapping;
-const reviewedFor = (snapshotId: string): ReviewedEntry | undefined => reviewedTable[snapshotId];
 const props = defineProps<{ loadInput?: InputLoader; apiBaseUrl?: string; cloudFetch?: typeof fetch }>();
 type LoadState = { kind: 'loading' } | { kind: 'ready'; overview: InputOverview }
   | { kind: 'error'; code: string; message: string; retryable: boolean };
@@ -60,7 +54,7 @@ const COPYRIGHT_URL = 'https://www.openstreetmap.org/copyright';
 const attributionPrefix = ATTRIBUTION.slice(0, ATTRIBUTION.indexOf(COPYRIGHT_URL));
 const coordinateTableHref = computed(() => {
   const url = overview.value?.coordinateTableUrl;
-  return url ? `${import.meta.env.BASE_URL}${url}` : null;
+  return url ? assetHref(url) : null;
 });
 const session = shallowRef<WorkspaceState>({ phase: 'idle', message: '', errorCode: null, retryable: false, snapshot: null });
 const status = ref('');
@@ -74,16 +68,17 @@ let savedVehicleOnPrompt = false;
 const editFeedback = ref<RecordEditFeedback | null>(null);
 let editFeedbackSeq = 0;
 const snapshotError = ref('');
+const loadingDate = '正在读取该日期的线网数据…';
 const statsScope = ref<StatisticsScope>({ basis: 'mileage', area: 'all', includeRetired: true });
 let loadedNetworks: LoadedNetwork | undefined;
 const pageDates = ref<Record<ActiveView, string>>({ records: '', saved: '', stats: '', map: '', backup: '', advanced: '' });
-const activeSectionGeometry = computed(() => network.value
-  ? loadedNetworks?.sectionGeometries?.get(network.value.snapshotId)?.sections ?? null : null);
+const geometry = useMapGeometry({ view: () => view.value, network: () => network.value, loaded: () => loadedNetworks, loader: () => loader });
+const activeSectionGeometry = geometry.sections;
 const sectionGeometryTableHref = computed(() => overview.value?.sectionGeometryTableUrl
-  ? resolveAssetUrl(import.meta.env.BASE_URL, overview.value.sectionGeometryTableUrl) : null);
+  ? assetHref(overview.value.sectionGeometryTableUrl) : null);
 const onDate = computed(() => pageDates.value[view.value]);
 const trip = ref({ fromStationId: '', toStationId: '', physicalLineId: '' });
-let loader: NetworkLoader | undefined;
+let loader: NetworkSource | undefined;
 let workspace: Workspace | undefined;
 const cloud = useCloudController({ apiBaseUrl: props.apiBaseUrl ?? import.meta.env.VITE_API_BASE_URL,
   fetchImpl: props.cloudFetch, onWorkspaceChange: () => { void switchActiveWorkspace(); } });
@@ -93,7 +88,7 @@ const data = useCloudDataActions(() => cloudWorkspace ?? undefined, () => pageDa
 const recordCount = computed(() => (session.value.snapshot?.facts.basic.length ?? 0)
   + (session.value.snapshot?.facts.advanced.length ?? 0));
 let active: AbortController | undefined;
-let requestId = 0;
+let requestId = 0, dateRequest = 0;
 let disposed = false;
 let activeTimer: ReturnType<typeof setTimeout> | undefined;
 const { state: backup, exportBackup, inspectImport, confirmImport, cancelImport, dispatch: dispatchBackup } = useBackupActions({
@@ -167,15 +162,14 @@ const notice = computed(() => (overview.value
 const sourceBadge = computed(() => (overview.value ? sourceLabel(overview.value.sourceKind) : ''));
 async function readInput(signal: AbortSignal): Promise<{ overview: InputOverview; network: TransitNetwork | null }> {
   if (props.loadInput) return { overview: await props.loadInput(signal), network: null };
-  loader ??= createNetworkLoader({ assets: networkAssets(), baseUrl: import.meta.env.BASE_URL });
-  const next = await loader.load(signal);
-  if (next.kind === 'error') throw next.error;
-  if (next.kind !== 'ready') throw new Error('E_ABORT');
-  loadedNetworks = next.data;
-  return { overview: toOverview(next.data.network, next.data.sectionGeometries?.get(next.data.network.snapshotId)?.url), network: next.data.network };
+  const result = await loadNetworkInput(loader, signal);
+  loader = result.loader;
+  loadedNetworks = result.data;
+  return result;
 }
 async function load(moveFocus = false): Promise<void> {
   const id = ++requestId;
+  ++dateRequest;
   active?.abort();
   const controller = new AbortController();
   active = controller;
@@ -293,21 +287,25 @@ async function setDate(next: string): Promise<void> {
   await selectDate(true);
 }
 async function selectDate(recompute: boolean): Promise<void> {
+  const request = ++dateRequest;
   snapshotError.value = '';
   if (loader && loadedNetworks) {
     try {
       const selected = loader.select(onDate.value);
+      if (loader.ensureDate && !loadedNetworks.networks.has(selected.snapshotId)) {
+        snapshotError.value = loadingDate;
+        await loader.ensureDate(onDate.value);
+        if (disposed || request !== dateRequest) return;
+        snapshotError.value = '';
+      }
       const selectedNetwork = loadedNetworks.networks.get(selected.snapshotId);
       if (!selectedNetwork) throw new Error('已验证快照内容缺失');
       network.value = selectedNetwork;
-      state.value = { kind: 'ready', overview: toOverview(selectedNetwork, loadedNetworks.sectionGeometries?.get(selectedNetwork.snapshotId)?.url) };
+      state.value = { kind: 'ready', overview: networkOverview(loader, loadedNetworks, selectedNetwork) };
     } catch {
-      // 失败时不切换 network；清掉依赖旧网络的临时行程选择，并在提示里给出仍生效的快照身份。
+      if (disposed || request !== dateRequest) return;
       trip.value = { fromStationId: '', toStationId: '', physicalLineId: '' };
-      const activeSnapshot = network.value
-        ? `当前仍生效的快照：${network.value.snapshotId}（asOf ${network.value.snapshotAsOf}，knowledgeThrough ${network.value.knowledgeThrough}）`
-        : '当前没有生效的快照';
-      snapshotError.value = `没有覆盖所选日期的已验证快照，无法记录或重算；已清空临时的当日起终点选择。${activeSnapshot}。请选择覆盖范围内的日期。`;
+      snapshotError.value = `没有覆盖所选日期的已验证快照，或线网读取失败，无法记录或重算；请重新选择日期重试。临时起终点已清空。当前仍生效的快照：${network.value?.snapshotId ?? '无'}。`;
     }
   }
   if (recompute) status.value = `当前页日期为 ${onDate.value}`;
@@ -422,7 +420,9 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
     <div v-if="failure" class="app-error" role="alert">{{ failure.message }} <button v-if="failureAction" type="button" class="small" @click="failureAction.run()">{{ failureAction.label }}</button></div>
     <!-- 待重试的保存载荷在自己的生命周期里：工作区横幅被后续成功操作清空后，入口仍然在。 -->
     <div v-if="unsavedNotice" class="app-error" role="alert">{{ unsavedNotice.message }} <button type="button" class="small" @click="unsavedNotice.run()">重试保存</button></div>
-    <p v-if="snapshotError" class="app-error" role="alert">{{ snapshotError }}</p>
+    <p v-if="snapshotError === loadingDate" role="status">{{ loadingDate }}</p>
+    <p v-else-if="snapshotError" class="app-error" role="alert">{{ snapshotError }}
+      <button v-if="loader?.ensureDate" type="button" @click="selectDate(true)">重试读取线网</button></p>
     <div v-if="state.kind === 'ready'" :id="`panel-${view}`" role="tabpanel" :aria-labelledby="`tab-${view}`">
       <div v-if="view === 'records' || view === 'advanced'" class="page-toolbar">
         <label class="date-field" :for="`${view}-page-date`">乘车日期
@@ -453,6 +453,8 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
       <SnapshotSummary v-if="overview" :overview="overview" :coverage="envelopeCoverage" />
     </template>
     <template v-else-if="view === 'map' && network">
+      <p v-if="geometry.phase.value === 'loading'" role="status">正在读取线路真实走向…</p>
+      <p v-if="geometry.phase.value === 'error'" class="app-error" role="alert">{{ geometry.error.value }} <button type="button" @click="geometry.load">重试读取线路走向</button></p>
       <CompletionMapPanel :network="network" :on-date="pageDates.map" :min-date="bounds.min" :max-date="bounds.max"
         :busy="busy || !!snapshotError" :derived="session.snapshot?.derived ?? null" :calculation="calculation"
         :section-geometry="activeSectionGeometry" :city-names="cityNames" :source-kind="network.sourceKind"
