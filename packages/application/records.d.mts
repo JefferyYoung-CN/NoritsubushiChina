@@ -57,6 +57,7 @@ export interface RideDetails {
   readonly fare?: RideFare;
 }
 export interface RecordMetadata {
+  readonly vehicleRef?: VehicleRef;
   readonly note?: string;
   readonly vehicle?: string;
   readonly vehicleDetails?: VehicleDetails;

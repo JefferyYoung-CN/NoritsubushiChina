@@ -388,10 +388,11 @@ describe('App 进阶保存与车辆补录', () => {
     expect(mocks.calculate).toHaveBeenCalledOnce();
     await wrapper.findAll('button').find(row => row.text() === '填写车辆与乘车信息')!.trigger('click');
     const fields = wrapper.findAll('.vehicle-fields input');
-    await fields[0].setValue('A型'); await fields[1].setValue('123'); await fields[2].setValue('12F');
+    await fields[0].setValue('123'); await fields[1].setValue('A型'); await fields[2].setValue('12F');
     mocks.editMetadata.mockReturnValueOnce('fail');
     await wrapper.get('.saved-prompt form').trigger('submit'); await flushPromises();
-    expect(wrapper.get('.saved-prompt [role=alert]').text()).toContain('可重试');
+    // Vehicle suggestions may have a separate loading alert in the same form.
+    expect(wrapper.get('.saved-prompt .form-actions [role=alert]').text()).toContain('可重试');
     await wrapper.get('.saved-prompt form').trigger('submit'); await flushPromises();
     expect(mocks.editMetadata).toHaveBeenLastCalledWith('advanced', record.id, { vehicleDetails: { model: 'A型', number: '123', formation: '12F' } });
     expect(wrapper.text()).toContain('车辆与乘车信息已保存');
@@ -420,14 +421,15 @@ describe('App 进阶保存与车辆补录', () => {
     await wrapper.get('.saved-prompt form').trigger('submit'); await flushPromises();
     expect(mocks.editMetadata).toHaveBeenLastCalledWith('advanced', record.id, { rideDetails });
     expect(wrapper.get('.saved-prompt .form-actions .save-feedback.is-ok').text()).toContain('车辆与乘车信息已保存');
-    await wrapper.find('.vehicle-fields input')!.setValue('A型');
+    const modelInput = wrapper.findAll('.vehicle-fields input')[1];
+    await modelInput.setValue('A型');
     await wrapper.get('.saved-prompt form').trigger('submit'); await flushPromises();
     expect(mocks.editMetadata).toHaveBeenLastCalledWith('advanced', record.id, {
       vehicleDetails: { model: 'A型', number: '', formation: '' },
       rideDetails,
     });
     // 清空此前已保存的车辆信息与 rideDetails 后重新提交，仍需显式发送空值覆盖旧数据。
-    await wrapper.find('.vehicle-fields input')!.setValue('');
+    await modelInput.setValue('');
     for (const key of ['trainNumber', 'destination', 'fareAmount']) {
       await wrapper.get('.ride-details-fields input[data-ride-key="' + key + '"]').setValue('');
     }

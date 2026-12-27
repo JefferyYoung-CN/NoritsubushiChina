@@ -13,7 +13,7 @@ import { runAdvancedSave } from './integration/advanced-save';
 import { currentCalculation, describeCalculation } from './stats/calculation';
 import { buildDimensionStatistics } from './stats/dimensions';
 import type { StatisticsData, StatisticsScope } from './stats/statistics';
-import type { RecordMetadata, RideDetails, VehicleDetails } from '../../../packages/application/records.mjs';
+import type { RecordMetadata, RideDetails, VehicleDetails, VehicleRef } from '../../../packages/application/records.mjs';
 import { buildSupplementPatch, hasVehicleDetails } from './advanced/ride-details';
 import type { LastSave } from './records/save-plan';
 import type { RecordLayer } from './records/record-commands';
@@ -339,7 +339,7 @@ async function editRecord(layer: RecordLayer, id: string, patch: RecordMetadata)
     busy.value = false;
   }
 }
-async function saveVehicle(id: string, details: VehicleDetails, rideDetails?: RideDetails): Promise<void> {
+async function saveVehicle(id: string, details: VehicleDetails, rideDetails?: RideDetails, vehicleRef?: VehicleRef): Promise<void> {
   if (busy.value || advancedSaved.value?.recordId !== id) return;
   busy.value = true;
   vehicleFeedback.value = null;
@@ -347,7 +347,7 @@ async function saveVehicle(id: string, details: VehicleDetails, rideDetails?: Ri
     const next = await workspace!.editMetadata(
       'advanced',
       id,
-      buildSupplementPatch(details, rideDetails, { hadVehicle: savedVehicleOnPrompt }),
+      buildSupplementPatch(details, rideDetails, { hadVehicle: savedVehicleOnPrompt, vehicleRef }),
     );
     if (next.phase === 'ready') savedVehicleOnPrompt = hasVehicleDetails(details);
     vehicleFeedback.value = { ok: next.phase === 'ready', message: next.phase === 'ready'

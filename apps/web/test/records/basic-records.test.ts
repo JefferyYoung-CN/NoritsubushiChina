@@ -105,8 +105,8 @@ describe('记录页只创建基础完乘', () => {
 
     const vehicleInputs = editor.findAll('.vehicle-fields input');
     expect(vehicleInputs).toHaveLength(3);
-    await vehicleInputs[0].setValue('A型');
-    await vehicleInputs[1].setValue('V234');
+    await vehicleInputs[0].setValue('V234');
+    await vehicleInputs[1].setValue('A型');
     await vehicleInputs[2].setValue('12F');
     await editor.trigger('submit');
     expect(wrapper.emitted('edit')).toEqual([['advanced', record.id, { note: '', vehicle: '', vehicleDetails: { model: 'A型', number: 'V234', formation: '12F' } }]]);

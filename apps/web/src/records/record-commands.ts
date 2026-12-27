@@ -6,7 +6,7 @@
  * 无效草稿送进持久化层，也保证组件不复制领域规则。
  */
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
-import type { RideDetails, VehicleDetails } from '../../../../packages/application/records.mjs';
+import type { RideDetails, VehicleDetails, VehicleRef } from '../../../../packages/application/records.mjs';
 
 export type RecordLayer = 'basic' | 'advanced';
 
@@ -70,6 +70,7 @@ export function newRecordId(now: Date = new Date(), random: () => number = Math.
  */
 export interface RecordSummary {
   readonly vehicleDetails?: VehicleDetails;
+  readonly vehicleRef?: VehicleRef;
   readonly rideDetails?: RideDetails;
   readonly id: string;
   readonly layer: RecordLayer;
@@ -133,6 +134,7 @@ export function summarizeRecords(
         : (record.serviceLineIds ?? []).map(id => lineName(id, layer)),
       note: record.note,
       vehicle: record.vehicle,
+      ...(record.vehicleRef ? { vehicleRef: { ...record.vehicleRef } } : {}),
       ...(record.vehicleDetails ? { vehicleDetails: { ...record.vehicleDetails } } : {}),
       ...(record.rideDetails ? { rideDetails: { ...record.rideDetails } } : {}),
       ...(layer === 'advanced' ? { details: advancedDetails(network, record) } : {}),
@@ -143,6 +145,7 @@ export function summarizeRecords(
 export interface RecordSummaryInput {
   readonly networkSnapshotId?: string;
   readonly vehicleDetails?: VehicleDetails;
+  readonly vehicleRef?: VehicleRef;
   readonly rideDetails?: RideDetails;
   readonly sectionIds?: readonly string[];
   readonly physicalLineId?: string;

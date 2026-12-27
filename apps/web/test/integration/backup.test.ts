@@ -10,7 +10,7 @@ import {
 } from '../../src/backup/backup-machine';
 import type { BackupState, ImportPreview } from '../../src/backup/backup-machine';
 import { encodeBackup, finishImport, prepareImport } from '../../../../packages/application/backup.mjs';
-import { decodeFacts } from '../../../../packages/application/records.mjs';
+import { createRecordApplication, decodeFacts } from '../../../../packages/application/records.mjs';
 import type { StoragePort, StorageState } from '../../../../packages/application/idb-storage.mjs';
 import { computeCompletion } from '../../src/integration/completion';
 import { ON_DATE, fact, facts, fixtureNetwork } from './fixtures';
@@ -169,7 +169,7 @@ describe('父快照备份往返', () => {
     const advancedFact = {
       ...fact({ id: 'adv-ride-v1', networkSnapshotId: PARENT_SNAPSHOT }),
       vehicleDetails: { model: 'A型', number: '02x001', formation: '6A' },
-      vehicleRef: { matchStatus: 'matched', modelId: 'demo-model-a', trainId: null, carId: null },
+      vehicleRef: { matchStatus: 'matched', modelId: 'demo-model-a', trainId: null, carId: null } as const,
       rideDetails: {
         boardingTime: '08:35',
         boardingPlatform: '2站台',
@@ -189,5 +189,19 @@ describe('父快照备份往返', () => {
     const imported = await finishImport(port, await prepareImport(port, text), true);
     expect(imported.status).toBe('imported');
     expect(imported.state.facts.advanced).toEqual([advancedFact]);
+    const application = createRecordApplication(port);
+    const dismissed = { matchStatus: 'dismissed', modelId: null, trainId: null, carId: null } as const;
+    await application.editMetadata('advanced', advancedFact.id, { vehicleRef: dismissed });
+    expect(port.read().facts.advanced[0]).toMatchObject({
+      vehicleRef: dismissed, vehicleDetails: advancedFact.vehicleDetails, sectionIds: advancedFact.sectionIds,
+    });
+    await application.editMetadata('advanced', advancedFact.id, { vehicleRef: advancedFact.vehicleRef });
+    expect(port.read().facts.advanced[0]?.vehicleRef).toEqual(advancedFact.vehicleRef);
+    await expect(application.editMetadata('advanced', advancedFact.id, {
+      vehicleRef: { ...dismissed, carId: 'invalid-dismissed-car' },
+    })).rejects.toMatchObject({ code: 'E_FORMAT' });
+    expect(port.read().facts.advanced[0]?.vehicleRef).toEqual(advancedFact.vehicleRef);
+    const reexport = await encodeBackup(port.read().facts);
+    expect(JSON.parse(reexport).records).toEqual(JSON.parse(text).records);
   });
 });

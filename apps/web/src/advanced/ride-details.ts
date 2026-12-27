@@ -6,6 +6,7 @@ import type {
   RideDetails,
   RideFare,
   VehicleDetails,
+  VehicleRef,
 } from '../../../../packages/application/records.mjs';
 
 export interface CurrencyOption {
@@ -270,12 +271,13 @@ export function hasVehicleDetails(details?: VehicleDetails): boolean {
 export function buildSupplementPatch(
   details: VehicleDetails,
   rideDetails?: RideDetails,
-  options?: { readonly hadVehicle?: boolean },
+  options?: { readonly hadVehicle?: boolean; readonly vehicleRef?: VehicleRef },
 ): RecordMetadata {
   const includeRide = rideDetails !== undefined;
   const includeVehicle = hasVehicleDetails(details) || Boolean(options?.hadVehicle) || !includeRide;
   return {
     ...(includeVehicle ? { vehicleDetails: details } : {}),
     ...(includeRide ? { rideDetails } : {}),
+    ...(options?.vehicleRef ? { vehicleRef: { ...options.vehicleRef } } : {}),
   };
 }

@@ -207,15 +207,15 @@ describe('进阶逐步展开与保存后补录', () => {
       'HKD',
       'MOP',
     ]);
-    await fields[0].setValue(' A型 ');
-    await fields[1].setValue(' 123 ');
+    await fields[0].setValue(' 123 ');
+    await fields[1].setValue(' A型 ');
     await fields[2].setValue(' 12F ');
     await wrapper.get('.saved-prompt form').trigger('submit');
     expect(wrapper.emitted('vehicle')?.[0]).toEqual(['saved-123', { model: 'A型', number: '123', formation: '12F' }]);
     expect(wrapper.emitted('save')).toHaveLength(1);
     await wrapper.setProps({ vehicleFeedback: { ok: false, message: '补录失败，可重试' } });
     expect(wrapper.get('.form-actions [role=alert]').text()).toContain('补录失败');
-    expect((fields[1].element as HTMLInputElement).value).toBe(' 123 ');
+    expect((fields[0].element as HTMLInputElement).value).toBe(' 123 ');
     await wrapper.get('.ride-details-fields input[data-ride-key="trainNumber"]').setValue(' D001 ');
     await wrapper.get('.ride-details-fields input[data-ride-key="boardingPlatform"]').setValue(' 2站台 ');
     await wrapper.get('.ride-details-fields select[data-ride-key="fareCurrency"]').setValue('MOP');

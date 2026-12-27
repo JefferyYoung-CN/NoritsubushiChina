@@ -238,13 +238,14 @@ export function createRecordApplication(port, reviewedFor) {
       return port.replace(state.revision, { ...state.facts, [layer]: state.facts[layer].filter(row => row.id !== id) });
     },
     async editMetadata(layer, id, patch) {
-      fields(patch, [], ['note', 'vehicle', 'vehicleDetails', 'rideDetails'], 'metadata');
+      fields(patch, [], ['note', 'vehicle', 'vehicleDetails', 'vehicleRef', 'rideDetails'], 'metadata');
       requireValue(['basic', 'advanced'].includes(layer), 'E_FORMAT', 'layer', 'Unknown record layer');
       if (layer === 'basic') {
         requireValue(!Object.hasOwn(patch, 'vehicle'),
           'E_FORMAT', 'metadata.vehicle', 'Basic record editing only allows note updates');
         requireValue(!Object.hasOwn(patch, 'vehicleDetails'),
           'E_FORMAT', 'metadata.vehicleDetails', 'Vehicle details are advanced metadata');
+        requireValue(!Object.hasOwn(patch, 'vehicleRef'), 'E_FORMAT', 'metadata.vehicleRef', 'Vehicle references are advanced metadata');
         requireValue(!Object.hasOwn(patch, 'rideDetails'),
           'E_FORMAT', 'metadata.rideDetails', 'Ride details are advanced metadata');
       }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
-import type { RideDetails, VehicleDetails } from '../../../../packages/application/records.mjs';
+import type { RideDetails, VehicleDetails, VehicleRef } from '../../../../packages/application/records.mjs';
 import VehicleFields from './VehicleFields.vue';
 import RideDetailsFields from './RideDetailsFields.vue';
 import {
@@ -20,23 +20,25 @@ const props = defineProps<{
   feedback?: { ok: boolean; message: string } | null;
 }>();
 const emit = defineEmits<{
-  vehicle: [recordId: string, details: VehicleDetails, rideDetails?: RideDetails];
+  vehicle: [recordId: string, details: VehicleDetails, rideDetails?: RideDetails, vehicleRef?: VehicleRef];
   restart: [];
 }>();
 
 const effectiveOccurredOn = computed(() => props.occurredOn ?? props.saved.occurredOn ?? '');
 const filling = ref(false);
+const vehicleRef = ref<VehicleRef>();
 const details = ref<VehicleDetails>({ model: '', number: '', formation: '' });
 const rideDetails = ref<RideDetailsForm>(emptyRideDetailsForm(effectiveOccurredOn.value));
 const hadRide = ref(false);
 const fareBadInput = ref(false);
 const validationErrors = ref<RideDetailsFormErrors>({});
 const localError = ref('');
-const submitted = ref<{ details: VehicleDetails; form: RideDetailsForm } | null>(null);
+const submitted = ref<{ details: VehicleDetails; form: RideDetailsForm; vehicleRef?: VehicleRef } | null>(null);
 const form = ref<HTMLFormElement | null>(null);
 
 watch(() => props.saved.recordId, () => {
   filling.value = false;
+  vehicleRef.value = undefined;
   details.value = { model: '', number: '', formation: '' };
   rideDetails.value = emptyRideDetailsForm(effectiveOccurredOn.value);
   hadRide.value = false;
@@ -54,6 +56,7 @@ const currentFeedback = computed(() => submitted.value
   && !fareBadInput.value
   && (['model', 'number', 'formation'] as const).every(key => details.value[key].trim() === submitted.value!.details[key])
   && sameRideDetailsForm(rideDetails.value, submitted.value.form)
+  && JSON.stringify(vehicleRef.value) === JSON.stringify(submitted.value.vehicleRef)
   ? props.feedback : null);
 
 const successAnnouncement = ref('');
@@ -93,8 +96,10 @@ async function submit(): Promise<void> {
   const compactedRide = compactRideDetails(rideDetails.value, effectiveOccurredOn.value);
   const includeRide = Object.keys(compactedRide).length > 0 || hadRide.value;
   if (Object.keys(compactedRide).length > 0) hadRide.value = true;
-  submitted.value = { details: trimmedDetails, form: { ...rideDetails.value } };
-  if (includeRide) {
+  submitted.value = { details: trimmedDetails, form: { ...rideDetails.value }, vehicleRef: vehicleRef.value && { ...vehicleRef.value } };
+  if (vehicleRef.value) {
+    emit('vehicle', props.saved.recordId, { ...trimmedDetails }, includeRide ? { ...compactedRide } : undefined, { ...vehicleRef.value });
+  } else if (includeRide) {
     emit('vehicle', props.saved.recordId, { ...trimmedDetails }, { ...compactedRide });
   } else {
     emit('vehicle', props.saved.recordId, { ...trimmedDetails });
@@ -119,7 +124,7 @@ async function submit(): Promise<void> {
         @update:fare-bad-input="val => { fareBadInput = val; clearValidation(); }"
       >
         <template #vehicle>
-          <VehicleFields v-model="details" :disabled="disabled" @update:model-value="clearValidation" />
+          <VehicleFields v-model="details" v-model:vehicle-ref="vehicleRef" :occurred-on="effectiveOccurredOn" :disabled="disabled" @update:model-value="clearValidation" />
         </template>
       </RideDetailsFields>
       <div class="form-actions">

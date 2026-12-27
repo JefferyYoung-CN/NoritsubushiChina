@@ -8,7 +8,7 @@ import { computed, nextTick, ref } from 'vue';
 import type { Leg, ServiceCandidate } from './chain';
 import type { DirectionOption } from './directionOptions';
 import type { AdvancedRecordInput, PendingItem } from './panelTypes';
-import type { RideDetails, VehicleDetails } from '../../../../packages/application/records.mjs';
+import type { RideDetails, VehicleDetails, VehicleRef } from '../../../../packages/application/records.mjs';
 import type { ThroughServicePair } from '../../../../packages/application/topology-mapping.mjs';
 import { formatLength } from '../stats/statistics';
 import SearchSelect from '../components/SearchSelect.vue';
@@ -37,7 +37,7 @@ const emit = defineEmits<{
   rollback: [];
   save: [recordInput: AdvancedRecordInput];
   delete: [record: { layer: 'basic' | 'advanced'; recordId: string }];
-  vehicle: [recordId: string, details: VehicleDetails, rideDetails?: RideDetails];
+  vehicle: [recordId: string, details: VehicleDetails, rideDetails?: RideDetails, vehicleRef?: VehicleRef];
   restart: [];
 }>();
 const root = ref<HTMLElement | null>(null);
@@ -84,7 +84,7 @@ const continuationNote = computed(() => ((choices.value?.services ?? [])
 <template>
   <section ref="root" class="adv" :aria-labelledby="saved ? 'adv-saved' : 'adv-title'" :aria-busy="busy ? 'true' : 'false'">
     <SavedPrompt v-if="saved" :saved="saved" :occurred-on="saved.occurredOn ?? props.onDate" :disabled="busy" :feedback="vehicleFeedback"
-      @vehicle="(id, details, ride) => ride !== undefined ? emit('vehicle', id, details, ride) : emit('vehicle', id, details)"
+      @vehicle="(id, details, ride, reference) => reference !== undefined ? emit('vehicle', id, details, ride, reference) : ride !== undefined ? emit('vehicle', id, details, ride) : emit('vehicle', id, details)"
       @restart="focusAfter(() => { clearOrigin(); emit('restart'); }, '#adv-origin')" />
     <template v-else>
       <div class="adv-grid">

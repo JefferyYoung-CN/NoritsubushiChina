@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import VehicleFields from '../advanced/VehicleFields.vue';
+import VehicleAssociation from '../advanced/VehicleAssociation.vue';
 import RideDetailsFields from '../advanced/RideDetailsFields.vue';
 import {
   compactRideDetails,
@@ -12,7 +13,7 @@ import {
   type RideDetailsForm,
   type RideDetailsFormErrors,
 } from '../advanced/ride-details';
-import type { RecordMetadata, VehicleDetails } from '../../../../packages/application/records.mjs';
+import type { RecordMetadata, VehicleDetails, VehicleRef } from '../../../../packages/application/records.mjs';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 import { summarizeRecords, type RecordLayer, type RecordSummary, type RecordSummaryInput } from './record-commands';
 
@@ -57,6 +58,7 @@ const editing = ref<{
   note: string;
   vehicle: string;
   vehicleDetails: VehicleDetails;
+  vehicleRef: VehicleRef | undefined;
   rideDetails: RideDetailsForm;
   hadRideDetails: boolean;
   fareBadInput: boolean;
@@ -78,6 +80,7 @@ function startEdit(record: RecordSummary): void {
     occurredOn: record.onDate,
     note: record.note,
     vehicle: record.vehicle,
+    vehicleRef: record.vehicleRef && { ...record.vehicleRef },
     vehicleDetails: { ...(record.vehicleDetails ?? { model: '', number: '', formation: '' }) },
     rideDetails: rideDetailsToForm(record.rideDetails, record.onDate),
     hadRideDetails: record.rideDetails !== undefined && Object.keys(record.rideDetails).length > 0,
@@ -118,6 +121,7 @@ function submitEdit(): void {
   emit('edit', 'advanced', current.id, {
     note: current.note,
     vehicle: current.vehicle,
+    ...(current.vehicleRef ? { vehicleRef: { ...current.vehicleRef } } : {}),
     vehicleDetails: trimVehicleDetails(current.vehicleDetails),
     ...(includeRide ? { rideDetails: ride } : {}),
   });
@@ -239,6 +243,7 @@ async function confirmDelete(): Promise<void> {
           <template v-if="record.layer === 'advanced'">
             <p v-if="record.vehicle" class="record-note">原车辆信息：{{ record.vehicle }}</p>
             <p v-if="hasVehicleDetails(record.vehicleDetails)" class="record-note">车型：{{ record.vehicleDetails!.model || '未填写' }} · 车号：{{ record.vehicleDetails!.number || '未填写' }} · 编成号：{{ record.vehicleDetails!.formation || '未填写' }}</p>
+            <VehicleAssociation v-if="record.vehicleRef" :vehicle-ref="record.vehicleRef" :occurred-on="record.onDate" />
             <button type="button" class="quiet details-toggle" :aria-expanded="expanded.has(record.id)"
               :disabled="busy" @click="toggleDetails(record.id)">{{ expanded.has(record.id) ? '收起详情' : '查看详情' }}</button>
             <div v-if="expanded.has(record.id)" class="record-details">
@@ -284,7 +289,7 @@ async function confirmDelete(): Promise<void> {
             @update:fare-bad-input="val => { editing!.fareBadInput = val; clearEditingErrors(); }"
           >
             <template #vehicle>
-              <VehicleFields v-model="editing.vehicleDetails" :disabled="busy" @update:model-value="clearEditingErrors" />
+              <VehicleFields v-model="editing.vehicleDetails" v-model:vehicle-ref="editing.vehicleRef" :occurred-on="editing.occurredOn" :disabled="busy" @update:model-value="clearEditingErrors" />
             </template>
           </RideDetailsFields>
           <div class="edit-actions">

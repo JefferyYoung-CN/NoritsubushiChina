@@ -2,7 +2,7 @@ import { parseBackupPackageV1, PLAINTEXT_WARNING, type BackupPackageV1, type Imp
   from '../../../../packages/application/backup.mjs';
 import { isDateView, networkForDateView } from '../../../../packages/application/date-view.mjs';
 import { decodeFacts, decodeRecord, planBasicSplit, type RecordFacts, type RecordLayer, type RecordMetadata,
-  type UserRecord, type VehicleRef } from '../../../../packages/application/records.mjs';
+  type UserRecord } from '../../../../packages/application/records.mjs';
 import { freeze, requireValue } from '../../../../packages/application/validation.mjs';
 import type { AdvancedRecordWrite } from '../integration/advanced-save';
 import { createMappedCompute, EMPTY_REVIEWED, type CompletionResult } from '../integration/completion';
@@ -11,7 +11,6 @@ import { failureMessage, toLastSave, WorkspaceFailure, type Workspace, type Work
 import { currentCalculation } from '../stats/calculation';
 import { ApiClientError, type ApiClient, type CloudRecord } from './api-client';
 
-type Metadata = RecordMetadata & { readonly vehicleRef?: VehicleRef };
 type Snapshot = Omit<WorkspaceSnapshot, 'facts'> & { readonly facts: RecordFacts };
 type Batch = Awaited<ReturnType<ApiClient['confirmDeleteAll']>>;
 
@@ -22,8 +21,8 @@ export interface CloudWorkspaceOptions {
 }
 
 export interface CloudWorkspace extends Workspace {
-  writeAdvanced(record: AdvancedRecordWrite & Metadata): Promise<WorkspaceState>;
-  editMetadata(layer: RecordLayer, id: string, patch: Metadata): Promise<WorkspaceState>;
+  writeAdvanced(record: AdvancedRecordWrite & RecordMetadata): Promise<WorkspaceState>;
+  editMetadata(layer: RecordLayer, id: string, patch: RecordMetadata): Promise<WorkspaceState>;
   previewImport(text: string): Promise<ImportPreview>;
   requestImportChallenge: ApiClient['requestImportChallenge'];
   finishCloudImport(preview: unknown, confirmationCode: string): Promise<WorkspaceState>;

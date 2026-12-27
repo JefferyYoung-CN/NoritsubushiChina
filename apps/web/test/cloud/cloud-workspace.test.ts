@@ -84,8 +84,10 @@ it('loads all pages, preserves edits on conflict, exports, replaces and clears r
   const id = written.snapshot!.facts.advanced[1]!.id;
   const path = 'records/' + id;
   expect(last('PUT', path)).toMatchObject({ match: null, body: { id, recordType: 'advanced', rideDetails } });
+  const vehicleRef = { matchStatus: 'matched', modelId: 'legacy-model', trainId: null, carId: 'legacy-car' } as const;
   save(8);
-  const edited = await ws.editMetadata('advanced', id, { note: 'saved' });
+  const edited = await ws.editMetadata('advanced', id, { note: 'saved', vehicleRef });
+  expect(edited.snapshot?.facts.advanced[1]?.vehicleRef).toEqual(vehicleRef);
   expect(last('PUT', path)).toMatchObject({ match: '"7"', body: { note: 'saved', rideDetails } });
   expect(edited.snapshot?.facts.advanced[1]).toMatchObject({ note: 'saved', rideDetails });
   reply({ error: { code: 'E_CONFLICT' }, conflict: { revision: 9, updatedAt: time } }, 409);
@@ -93,6 +95,14 @@ it('loads all pages, preserves edits on conflict, exports, replaces and clears r
   expect(last('PUT', path).match).toBe('"8"');
   expect(conflict).toMatchObject({ phase: 'error', errorCode: 'E_CONFLICT' });
   expect(conflict.snapshot).toBe(edited.snapshot);
+  const dismissed = { matchStatus: 'dismissed', modelId: null, trainId: null, carId: null } as const;
+  save(9);
+  const detached = await ws.editMetadata('advanced', id, { vehicleRef: dismissed });
+  expect(last('PUT', path)).toMatchObject({ match: '"8"', body: { vehicleRef: dismissed, rideDetails } });
+  expect(detached.snapshot?.facts.advanced[1]?.vehicleRef).toEqual(dismissed);
+  const calls = fetchImpl.mock.calls.length;
+  expect((await ws.editMetadata('basic', basic.id, { vehicleRef })).phase).toBe('error');
+  expect(fetchImpl).toHaveBeenCalledTimes(calls);
   reply({});
   const removed = await ws.removeRecord('advanced', id);
   last('DELETE', path);
