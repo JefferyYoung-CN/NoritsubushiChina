@@ -204,3 +204,12 @@ export function envelopeNotice(input: EnvelopeNoticeInput): string | null {
     ? `本页数据来自模拟重建封套 ${snapshotId}，覆盖 ${coverage.from} 至 ${coverage.to}；你查看的 ${date} 在覆盖范围内，页面上的车站、区间与线路都取自这份重建快照，不代表真实运营。`
     : `本页数据来自模拟重建封套 ${snapshotId}，只覆盖 ${coverage.from} 至 ${coverage.to}；你查看的 ${date} 不在覆盖范围内，这一页的数量与统计不能作为依据。`;
 }
+
+export const PAGE_COPY: Readonly<Record<ActiveView, { readonly title: string; readonly lead: string }>> = {
+  advanced: { title: '乘车记录', lead: '一次乘车记成一条：选起点与首段线路，逐段接续到站，再保存完整径路。' },
+  saved: { title: '查看记录', lead: '查看本机记录，补充备注或车辆信息，也可以删除记录。' },
+  map: { title: '地图', lead: '按日期预览线路真实线形与车站。' },
+  stats: { title: '统计', lead: '按日期、范围与口径查看已乘坐与未乘坐情况。' },
+  records: { title: '补录', lead: '只记起终点的快速补录：选物理线路和起终点，保存后按线路查看已乘与未乘区间。' },
+  backup: { title: '数据管理', lead: '导出本机记录文件，或从备份整份恢复。' },
+};

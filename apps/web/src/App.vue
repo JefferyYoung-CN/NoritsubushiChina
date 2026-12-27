@@ -2,21 +2,17 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue';
 import type { TransitNetwork } from '../../../packages/application/reader.mjs';
 import { ATTRIBUTION } from '../../../packages/application/development-input.mjs';
-import { errorFeedback, networkAssets, toOverview } from './input';
-import type { InputLoader, InputOverview } from './input';
-import { createNetworkLoader } from './network-loader';
-import type { LoadedNetwork, NetworkLoader } from './network-loader';
-import { EARLIEST_DATE, clampDate, clampToWindow, coverageWindow, dateBounds, defaultDate, envelopeNotice, sourceLabel, stepView, VIEWS, viewAvailability } from './integration/app-state';
-import type { ActiveView, CoverageWindow } from './integration/app-state';
+import { errorFeedback, networkAssets, toOverview, type InputLoader, type InputOverview } from './input';
+import { resolveAssetUrl, createNetworkLoader, type LoadedNetwork, type NetworkLoader } from './network-loader';
+import { PAGE_COPY, EARLIEST_DATE, clampDate, clampToWindow, coverageWindow, dateBounds, defaultDate, envelopeNotice, sourceLabel, stepView, VIEWS, viewAvailability, type ActiveView, type CoverageWindow } from './integration/app-state';
 import { serviceCandidates } from './integration/trip';
 import { buildPhysicalTrip } from './records/physical-route';
-import { createWorkspace } from './integration/workspace';
-import type { Workspace, WorkspaceState } from './integration/workspace';
+import { createWorkspace, type Workspace, type WorkspaceState } from './integration/workspace';
 import { useSessionActions } from './integration/session-actions';
 import { runAdvancedSave } from './integration/advanced-save';
 import { currentCalculation, describeCalculation } from './stats/calculation';
 import { buildDimensionStatistics } from './stats/dimensions';
-import type { StatisticsData } from './stats/statistics';
+import type { StatisticsData, StatisticsScope } from './stats/statistics';
 import type { RecordMetadata, RideDetails, VehicleDetails } from '../../../packages/application/records.mjs';
 import { buildSupplementPatch, hasVehicleDetails } from './advanced/ride-details';
 import type { LastSave } from './records/save-plan';
@@ -28,6 +24,10 @@ import RecordsPanel from './records/RecordsPanel.vue';
 import SavedRecordsPanel from './records/SavedRecordsPanel.vue';
 import type { RecordEditFeedback } from './records/SavedRecordsPanel.vue';
 import StatsPanel from './stats/StatsPanel.vue';
+import CloudAccountPanel from './cloud/CloudAccountPanel.vue';
+import CloudDataActions from './cloud/CloudDataActions.vue';
+import { useCloudController } from './cloud/use-cloud-controller';
+import { useCloudDataActions } from './cloud/use-cloud-data-actions';
 import BackupPanel from './backup/BackupPanel.vue';
 import AdvancedPanel from './advanced/AdvancedPanel.vue';
 import FeedbackLink from './feedback/FeedbackLink.vue';
@@ -39,8 +39,6 @@ import { describeRouteCompletion } from './integration/route-completion';
 import RecordRouteSelector from './records/RecordRouteSelector.vue';
 import DateField from './components/DateField.vue';
 import CompletionMapPanel from './map/CompletionMapPanel.vue';
-import { resolveAssetUrl } from './network-loader';
-import type { StatisticsScope } from './stats/statistics';
 import type { ThroughServicePair } from '../../../packages/application/topology-mapping.mjs';
 import { reviewedMapping } from '../.generated/reviewed-mapping';
 type ReviewedEntry = {
@@ -50,22 +48,14 @@ type ReviewedEntry = {
 };
 const reviewedTable: Readonly<Record<string, ReviewedEntry>> = reviewedMapping;
 const reviewedFor = (snapshotId: string): ReviewedEntry | undefined => reviewedTable[snapshotId];
-const props = defineProps<{ loadInput?: InputLoader }>();
+const props = defineProps<{ loadInput?: InputLoader; apiBaseUrl?: string; cloudFetch?: typeof fetch }>();
 type LoadState = { kind: 'loading' } | { kind: 'ready'; overview: InputOverview }
   | { kind: 'error'; code: string; message: string; retryable: boolean };
 const state = shallowRef<LoadState>({ kind: 'loading' });
 const feedback = ref<InstanceType<typeof OverviewPanel>>();
 const network = shallowRef<TransitNetwork | null>(null);
 const view = ref<ActiveView>('advanced');
-const pageCopy: Readonly<Record<ActiveView, { readonly title: string; readonly lead: string }>> = {
-  advanced: { title: '乘车记录', lead: '一次乘车记成一条：选起点与首段线路，逐段接续到站，再保存完整径路。' },
-  saved: { title: '查看记录', lead: '查看本机记录，补充备注或车辆信息，也可以删除记录。' },
-  map: { title: '地图', lead: '按日期预览线路真实线形与车站。' },
-  stats: { title: '统计', lead: '按日期、范围与口径查看已乘坐与未乘坐情况。' },
-  records: { title: '补录', lead: '只记起终点的快速补录：选物理线路和起终点，保存后按线路查看已乘与未乘区间。' },
-  backup: { title: '数据管理', lead: '导出本机记录文件，或从备份整份恢复。' },
-};
-const page = computed(() => pageCopy[view.value]);
+const page = computed(() => PAGE_COPY[view.value]);
 const COPYRIGHT_URL = 'https://www.openstreetmap.org/copyright';
 const attributionPrefix = ATTRIBUTION.slice(0, ATTRIBUTION.indexOf(COPYRIGHT_URL));
 const coordinateTableHref = computed(() => {
@@ -95,6 +85,13 @@ const onDate = computed(() => pageDates.value[view.value]);
 const trip = ref({ fromStationId: '', toStationId: '', physicalLineId: '' });
 let loader: NetworkLoader | undefined;
 let workspace: Workspace | undefined;
+const cloud = useCloudController({ apiBaseUrl: props.apiBaseUrl ?? import.meta.env.VITE_API_BASE_URL,
+  fetchImpl: props.cloudFetch, onWorkspaceChange: () => { void switchActiveWorkspace(); } });
+const inCloud = computed(() => cloud.enabled && cloud.mode.value === 'cloud' && cloud.authenticated.value);
+let cloudWorkspace: ReturnType<typeof cloud.createActiveCloudWorkspace> | undefined;
+const data = useCloudDataActions(() => cloudWorkspace ?? undefined, () => pageDates.value.backup, () => recalculate());
+const recordCount = computed(() => (session.value.snapshot?.facts.basic.length ?? 0)
+  + (session.value.snapshot?.facts.advanced.length ?? 0));
 let active: AbortController | undefined;
 let requestId = 0;
 let disposed = false;
@@ -203,11 +200,7 @@ async function load(moveFocus = false): Promise<void> {
       const initialDate = clampWindow ? clampToWindow(today, clampWindow) : today;
       for (const entry of VIEWS) pageDates.value[entry.id] ||= initialDate;
       await selectDate(false);
-    }
-    if (result.network) {
-      const opened = await ensureWorkspace()!.open();
-      // 刷新或换数据源后，持久化统计可能属于上一个输入：打开后补一次重算，别把旧数字当新结果。
-      if (opened.phase === 'ready') await autoRecalculateIfStale();
+      await openWorkspace();
     }
   } catch (error: unknown) {
     if (disposed || id !== requestId) return;
@@ -221,10 +214,27 @@ async function load(moveFocus = false): Promise<void> {
     if (!disposed && id === requestId) feedback.value?.focusFeedback(state.value.kind === 'error' ? 'error' : 'loaded');
   }
 }
-function ensureWorkspace(): Workspace | undefined {
+async function switchActiveWorkspace() {
+  if (disposed) return;
+  workspace?.dispose();
+  workspace = cloudWorkspace = undefined;
+  resetForReload(); restartAdvanced();
+  savedRecordId.value = ''; lastSave.value = editFeedback.value = null;
+  dispatchBackup({ type: 'reset' }); data.reset();
+  await openWorkspace();
+}
+async function openWorkspace() {
+  const target = ensureWorkspace();
+  session.value = target.getState();
+  const opened = await target.open();
+  if (target === workspace && opened.phase === 'ready') await refreshStatistics();
+}
+const refreshStatistics = () => inCloud.value ? recalculate() : autoRecalculateIfStale();
+function ensureWorkspace(): Workspace {
   if (!workspace) {
-    workspace = createWorkspace({ indexedDB: globalThis.indexedDB,
-      reviewedFor: selected => reviewedFor(selected.snapshotId) });
+    const options = { reviewedFor: (selected: TransitNetwork) => reviewedFor(selected.snapshotId) };
+    if (inCloud.value) workspace = cloudWorkspace = cloud.createActiveCloudWorkspace(options)!;
+    else workspace = createWorkspace({ indexedDB: globalThis.indexedDB, ...options });
     workspace.subscribe(next => { session.value = next; });
   }
   return workspace;
@@ -243,20 +253,22 @@ async function openView(next: ActiveView): Promise<void> {
     const target = ensureWorkspace();
     // 只有「存储端口确实没打开」才重开：某次保存/重算失败也会把 phase 置为 error，
     // 若按 phase 判断，切页就会重新 open 并清掉失败横幅与「重试保存」入口，而待重试载荷还在内存里。
-    if (target && !target.isOpen()) {
-      await target.open(); status.value = session.value.phase === 'ready' ? `${entry.label}已就绪` : session.value.message;
+    if (!target.isOpen()) {
+      const opened = await target.open();
+      if (target === workspace && inCloud.value && opened.phase === 'ready') await recalculate();
+      status.value = session.value.phase === 'ready' ? `${entry.label}已就绪` : session.value.message;
     }
   }
   // 回到统计相关页面时再核对一次；同一输入不会重复触发（去重键在 session-actions）。
   await autoRecalculateIfStale();
 }
 async function retryWorkspace(): Promise<void> {
-  const next = await ensureWorkspace()!.retry();
+  const next = await ensureWorkspace().retry();
   if (next.phase !== 'ready') { status.value = next.message; return; }
   // 重新打开视为新的输入周期：同一输入允许再自动补算一次。
   resetAutoAttempt();
-  status.value = '本地工作区已打开；可显式重新计算统计';
-  await autoRecalculateIfStale();
+  status.value = inCloud.value ? '云端工作区已打开' : '本地工作区已打开；可显式重新计算统计';
+  await refreshStatistics();
 }
 function nextEnabledView(from: ActiveView, delta: number): ActiveView {
   let candidate = stepView(from, delta);
@@ -273,10 +285,7 @@ function onTabKey(event: KeyboardEvent): void {
   event.preventDefault();
   const target = nextEnabledView(view.value, delta);
   if (target === view.value) return;
-  // 焦点立即跟随：页签按钮本身可聚焦，不必等 openView 里的选日期/打开工作区/自动补算跑完。
-  // 延后聚焦会让快速连按的方向键落在旧页签上，读屏因此不会播报「已选择」。
-  void openView(target);
-  // openView 在目标不可用（或已被忙状态改走）时会提前返回而 view 不变；那时不能动焦点。
+  void openView(target); // 焦点跟随同步切页，不等待工作区打开。
   if (view.value === target) document.getElementById(`tab-${target}`)?.focus();
 }
 async function setDate(next: string): Promise<void> {
@@ -375,9 +384,6 @@ async function onAdvancedSave(payload: unknown): Promise<void> {
     busy.value = false;
   }
 }
-function onAdvancedDelete(record: { layer: RecordLayer; recordId: string }): void {
-  void removeRecord(record.layer, record.recordId);
-}
 function restartAdvanced(): void {
   advancedSaved.value = null; advancedError.value = ''; vehicleFeedback.value = null; savedVehicleOnPrompt = false;
 }
@@ -390,6 +396,7 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
     <a class="wordmark" href="./"><span class="mark">N</span> NoritsubushiCN<span class="sr-only"> 首页</span></a>
     <span class="source-badge" :class="{ simulated: overview?.sourceKind === 'simulated' }"
       role="status" aria-live="polite">{{ sourceBadge }}</span>
+    <button v-if="cloud.enabled" type="button" @click="openView('backup')">{{ inCloud ? '云端账号' : '本机保存' }}</button>
     <span class="phase">线网 · 内部测试</span>
   </header>
     <nav v-if="state.kind === 'ready'" class="views" aria-label="功能视图">
@@ -404,11 +411,11 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
     <header class="page-head">
       <p class="eyebrow">本地线网 · 完乘记录</p>
       <h1 id="page-title">{{ page.title }}</h1>
-      <p class="page-lead">{{ page.lead }}</p>
+      <p class="page-lead">{{ inCloud ? page.lead.replace('本机', '云端') : page.lead }}</p>
     </header>
     <p class="sr-only" role="status" aria-live="polite">{{ status }}</p>
     <OverviewPanel ref="feedback" :loading="state.kind === 'loading'" :overview="overview" :error="error" :notice="notice" @reload="load(true)" />
-    <p v-if="session.phase === 'opening'" class="app-status" role="status">正在打开本地工作区…</p>
+    <p v-if="session.phase === 'opening'" class="app-status" role="status">正在打开{{ inCloud ? '云端' : '本地' }}工作区…</p>
     <!-- 失败横幅按实际操作说话：文案与按钮都来自 failure，不再一律念「记录未保存」+「重新打开工作区」。 -->
     <div v-if="failure" class="app-error" role="alert">{{ failure.message }} <button v-if="failureAction" type="button" class="small" @click="failureAction.run()">{{ failureAction.label }}</button></div>
     <!-- 待重试的保存载荷在自己的生命周期里：工作区横幅被后续成功操作清空后，入口仍然在。 -->
@@ -449,7 +456,15 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
         :attribution="network.attribution" :snapshot-error="snapshotError" @change-date="setDate" @recalculate="recalculate" />
     </template>
     <template v-else-if="view === 'backup'">
-      <BackupPanel :state="backup" :exporting="busy" :today="pageDates.backup"
+      <CloudAccountPanel v-if="cloud.enabled" :mode="cloud.mode.value" :account="cloud.account.value"
+        :expires-at="cloud.expiresAt.value" :busy="cloud.busy.value || data.state.busy || busy"
+        :status-message="cloud.statusMessage.value" :error-message="cloud.errorMessage.value"
+        @register="cloud.register($event.email, $event.registrationCode)" @send-login-code="cloud.sendLoginCode"
+        @login="cloud.login($event.email, $event.code)" @logout="cloud.logout" @switch-mode="cloud.switchMode"
+        @send-email-change="cloud.sendEmailChange" @confirm-email-change="cloud.confirmEmailChange($event.oldCode, $event.newCode)" />
+      <CloudDataActions v-if="inCloud" v-bind="data.state" :existing-count="recordCount" :today="pageDates.backup"
+        :busy="data.state.busy || busy || cloud.busy.value || !workspaceOpen" v-on="data.actions" />
+      <BackupPanel v-else :state="backup" :exporting="busy" :today="pageDates.backup"
         @export="exportBackup" @import-file="inspectImport" @confirm="confirmImport" @cancel="cancelImport"
         @reset="dispatchBackup({ type: 'reset' })" />
     </template>
@@ -459,7 +474,7 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
         :disabled="busy || !workspaceOpen || !!snapshotError"
         :through-service-pairs="throughServicePairs"
         @start="status = '已开始乘车行程'" @continue="status = '已继续乘车行程'" @rollback="status = '已回退上一条径路'"
-        @save="onAdvancedSave" @delete="onAdvancedDelete" @vehicle="saveVehicle"
+        @save="onAdvancedSave" @delete="removeRecord($event.layer, $event.recordId)" @vehicle="saveVehicle"
         @restart="restartAdvanced" />
       <p v-else class="note" role="status">请先加载数据，再进入「乘车记录」页。</p>
       <p class="note">{{ throughPairNote }}</p>

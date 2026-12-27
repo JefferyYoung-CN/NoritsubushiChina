@@ -1,0 +1,129 @@
+import { expect, it, vi } from 'vitest';
+import { encodeBackup } from '../../../../packages/application/backup.mjs';
+import { createApiClient } from '../../src/cloud/api-client';
+import { createCloudWorkspace } from '../../src/cloud/cloud-workspace';
+import { resolveApiBaseUrl } from '../../src/cloud/config';
+
+const baseUrl = 'https://api.railcover.org';
+const time = '2030-01-01T00:00:00Z';
+const code = '123456';
+
+function mockApi() {
+  const fetchImpl = vi.fn<typeof fetch>();
+  const onUnauthorized = vi.fn();
+  const client = createApiClient({ baseUrl, fetchImpl, getToken: () => 'test', onUnauthorized });
+  function reply(data: unknown, status = 200) {
+    fetchImpl.mockResolvedValueOnce(Response.json(data, { status }));
+  }
+  function last(method: string, path: string) {
+    const [url, init] = fetchImpl.mock.lastCall!;
+    expect(url).toBe(baseUrl + '/api/v1/' + path);
+    expect(init?.method).toBe(method);
+    const headers = new Headers(init?.headers);
+    return { auth: headers.get('Authorization'), match: headers.get('If-Match'),
+      body: init?.body ? JSON.parse(String(init.body)) : null };
+  }
+  return { client, fetchImpl, onUnauthorized, reply, last };
+}
+
+it('allows HTTPS and loopback HTTP only', () => {
+  expect(resolveApiBaseUrl(baseUrl)).toBe(baseUrl);
+  expect(resolveApiBaseUrl('http://127.0.0.1:3000')).toBe('http://127.0.0.1:3000');
+  expect(resolveApiBaseUrl('http://example.com')).toBeNull();
+});
+
+it('registers and logs in anonymously, parses rate limits and handles authenticated 401', async () => {
+  const { client, fetchImpl, reply, last, onUnauthorized } = mockApi();
+  const email = 'demo@example.com';
+  const auth = { account: { accountId: 'demo', email, createdAt: time },
+    session: { token: 'test', expiresAt: time } };
+  reply(auth);
+  expect(await client.registerWithCode({ email, registrationCode: code })).toEqual(auth);
+  expect(last('POST', 'registration-requests')).toMatchObject({ auth: null, body: { email, registrationCode: code } });
+  reply(auth);
+  expect(await client.loginWithCode({ email, code })).toEqual(auth);
+  expect(last('POST', 'sessions')).toMatchObject({ auth: null, body: { email, code } });
+  fetchImpl.mockResolvedValueOnce(Response.json({ error: { code: 'E_RATE_LIMIT' } },
+    { status: 429, headers: { 'Retry-After': '42' } }));
+  await expect(client.getMe()).rejects.toMatchObject({ status: 429, code: 'E_RATE_LIMIT', retryAfter: 42 });
+  expect(onUnauthorized).not.toHaveBeenCalled();
+  reply({ error: { code: 'E_UNAUTHENTICATED' } }, 401);
+  await expect(client.getMe()).rejects.toMatchObject({ status: 401, code: 'E_UNAUTHENTICATED' });
+  expect(last('GET', 'accounts/me').auth).toBe('Bearer test');
+  expect(onUnauthorized).toHaveBeenCalledTimes(1);
+});
+
+it('loads all pages, preserves edits on conflict, exports, replaces and clears records', async () => {
+  const { client, fetchImpl, reply, last } = mockApi();
+  const ws = createCloudWorkspace({ client });
+  const basic = { id: 'first', occurredOn: '2025-01-01', networkSnapshotId: 'demo',
+    fromStationId: 'a', toStationId: 'b', serviceLineIds: ['line'], sectionIds: ['section'],
+    note: '', vehicle: '' };
+  const advanced = { ...basic, id: 'second' };
+  const version = { revision: 2, updatedAt: time };
+  const page = { items: [{ ...basic, ...version, recordType: 'basic' }], nextCursor: 'x/y' };
+  reply(page);
+  reply({ items: [{ ...advanced, ...version, recordType: 'advanced' }], nextCursor: null });
+  const opened = await ws.open();
+  expect(opened.snapshot?.facts).toEqual({ basic: [basic], advanced: [advanced] });
+  expect(fetchImpl.mock.calls[0]?.[0]).toBe(baseUrl + '/api/v1/records?limit=200');
+  last('GET', 'records?limit=200&cursor=x%2Fy');
+
+  const rideDetails = { boardingTime: '09:00', boardingPlatform: '1', alightingDate: basic.occurredOn,
+    alightingTime: '09:30', alightingPlatform: '2', trainNumber: 'demo', serviceClass: 'local',
+    trainName: 'sample', destination: 'b', operator: 'demo', operationNumber: '3', seatClass: 'standard',
+    carNumber: '4', seatNumber: '5', fare: { amount: '6.50', currency: 'CNY' } } as const;
+  function save(revision: number) {
+    fetchImpl.mockImplementationOnce(async (_, init) => Response.json({
+      ...JSON.parse(String(init?.body)), revision, updatedAt: time,
+    }));
+  }
+  save(7);
+  const written = await ws.writeAdvanced({ ...advanced, rideDetails });
+  expect(written.phase).toBe('ready');
+  const id = written.snapshot!.facts.advanced[1]!.id;
+  const path = 'records/' + id;
+  expect(last('PUT', path)).toMatchObject({ match: null, body: { id, recordType: 'advanced', rideDetails } });
+  save(8);
+  const edited = await ws.editMetadata('advanced', id, { note: 'saved' });
+  expect(last('PUT', path)).toMatchObject({ match: '"7"', body: { note: 'saved', rideDetails } });
+  expect(edited.snapshot?.facts.advanced[1]).toMatchObject({ note: 'saved', rideDetails });
+  reply({ error: { code: 'E_CONFLICT' }, conflict: { revision: 9, updatedAt: time } }, 409);
+  const conflict = await ws.editMetadata('advanced', id, { note: 'rejected' });
+  expect(last('PUT', path).match).toBe('"8"');
+  expect(conflict).toMatchObject({ phase: 'error', errorCode: 'E_CONFLICT' });
+  expect(conflict.snapshot).toBe(edited.snapshot);
+  reply({});
+  const removed = await ws.removeRecord('advanced', id);
+  last('DELETE', path);
+  expect(removed.snapshot?.facts).toEqual(opened.snapshot?.facts);
+
+  const text = await encodeBackup(removed.snapshot!.facts);
+  fetchImpl.mockResolvedValueOnce(new Response(text));
+  const exported = await ws.exportBackup(basic.occurredOn);
+  last('GET', 'records/export');
+  expect(exported.text).toBe(text);
+  const preview = await ws.previewImport(exported.text);
+  reply({ challengeExpiresAt: time });
+  expect(await ws.requestImportChallenge()).toEqual({ challengeExpiresAt: time });
+  last('POST', 'records/import-challenges');
+  reply({ importedCount: 2, pendingCount: 0, batchId: 'import' });
+  reply({ items: [...page.items, { ...advanced, ...version, recordType: 'advanced' }], nextCursor: null });
+  expect((await ws.finishCloudImport(preview, code)).phase).toBe('ready');
+  const { manifest, records } = JSON.parse(text);
+  expect(fetchImpl).toHaveBeenNthCalledWith(fetchImpl.mock.calls.length - 1, baseUrl + '/api/v1/records/import',
+    expect.objectContaining({ method: 'POST' }));
+  const request = fetchImpl.mock.calls.at(-2)![1]!;
+  expect(new Headers(request.headers).get('If-Match')).toBe('*');
+  expect(JSON.parse(String(request.body))).toEqual({ confirmReplace: true, confirmationCode: code, manifest, records });
+  last('GET', 'records?limit=200');
+
+  reply({ requestId: 'delete', confirmText: 'DELETE', expiresAt: time, recordCount: 2 });
+  const challenge = await ws.requestDeleteAll();
+  last('POST', 'deletions');
+  reply({ batchId: 'done', deletedCount: 2, deletedAt: time });
+  expect((await ws.confirmDeleteAll(challenge.requestId, challenge.confirmText, code)).deletedCount).toBe(2);
+  expect(last('POST', 'deletions/delete/confirm').body).toEqual({ confirmText: 'DELETE', code });
+  expect(ws.getState()).toMatchObject({ phase: 'idle', snapshot: null });
+  expect(ws.isOpen()).toBe(false);
+});
