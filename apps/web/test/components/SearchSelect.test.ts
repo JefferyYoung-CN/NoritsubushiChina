@@ -112,4 +112,27 @@ describe('输入检索后下拉选择', () => {
     expect(wrapper.get('.popup').classes()).toContain('above');
     rect.mockRestore();
   });
+
+  test('点击或拖动下拉面板滚动条不关闭菜单，松手后焦点回到输入框', async () => {
+    const wrapper = render();
+    const input = wrapper.get<HTMLInputElement>('input');
+    input.element.focus();
+    await wrapper.vm.$nextTick();
+    const popup = wrapper.get<HTMLElement>('.popup');
+    expect(popup.attributes('tabindex')).toBe('-1');
+
+    // 模拟在滚动条上按下鼠标：焦点先落到面板自身（不外溢到外层 main），菜单保持展开。
+    await popup.trigger('pointerdown');
+    popup.element.focus();
+    await input.trigger('focusout', { relatedTarget: popup.element });
+    expect(wrapper.find('[role="listbox"]').exists()).toBe(true);
+    expect(input.attributes('aria-expanded')).toBe('true');
+
+    // 松手后焦点安静回到输入框，后续点组件外部仍正常关闭。
+    window.dispatchEvent(new Event('pointerup'));
+    await wrapper.vm.$nextTick();
+    expect(document.activeElement).toBe(input.element);
+    await input.trigger('focusout', { relatedTarget: document.body });
+    expect(wrapper.find('[role="listbox"]').exists()).toBe(false);
+  });
 });

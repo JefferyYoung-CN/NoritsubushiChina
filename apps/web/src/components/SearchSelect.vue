@@ -22,7 +22,9 @@ const emit = defineEmits<{ 'update:modelValue': [id: string]; search: [];
   inputText: [value: string]; query: [value: string]; opened: [] }>();
 const root = ref<HTMLElement | null>(null);
 const input = ref<HTMLInputElement | null>(null);
+const popup = ref<HTMLElement | null>(null);
 const open = ref(false);
+let popupInteracting = false;
 const query = ref('');
 const composing = ref(false);
 const activeIndex = ref(-1);
@@ -120,7 +122,27 @@ function keydown(event: KeyboardEvent): void {
   } else if (event.key === 'Tab') close();
 }
 function leave(event: FocusEvent): void {
+  if (popupInteracting) return;
   if (!root.value?.contains(event.relatedTarget as Node | null)) close();
+}
+/**
+ * 拖动下拉列表右侧滚动条时，点击不经过 <li>，若 .popup 不可聚焦，浏览器会把焦点
+ * 移给外层带 tabindex="-1" 的 <main>/<section>，触发 focusout 误关菜单。
+ * 让 .popup 承接滚动条点击焦点并标记交互中，松手后无滚动地把焦点还给输入框。
+ */
+function onPopupPointerDown(): void {
+  popupInteracting = true;
+}
+function onWindowPointerUp(): void {
+  if (!popupInteracting) return;
+  popupInteracting = false;
+  if (open.value && document.activeElement === popup.value) {
+    input.value?.focus({ preventScroll: true });
+  }
+}
+function onScroll(event: Event): void {
+  if (event.target instanceof Node && popup.value?.contains(event.target)) return;
+  positionMenu();
 }
 function positionMenu(): void {
   if (!open.value || !root.value) return;
@@ -165,13 +187,17 @@ watch(() => props.modelValue, id => { if (!props.allowCustom && (id || !open.val
 watch(open, expanded => { if (expanded) void nextTick(positionMenu); });
 onMounted(() => {
   window.addEventListener('resize', positionMenu);
-  window.addEventListener('scroll', positionMenu, true);
+  window.addEventListener('scroll', onScroll, true);
+  window.addEventListener('pointerup', onWindowPointerUp);
+  window.addEventListener('mouseup', onWindowPointerUp);
   window.visualViewport?.addEventListener('resize', positionMenu);
   window.visualViewport?.addEventListener('scroll', positionMenu);
 });
 onBeforeUnmount(() => {
   window.removeEventListener('resize', positionMenu);
-  window.removeEventListener('scroll', positionMenu, true);
+  window.removeEventListener('scroll', onScroll, true);
+  window.removeEventListener('pointerup', onWindowPointerUp);
+  window.removeEventListener('mouseup', onWindowPointerUp);
   window.visualViewport?.removeEventListener('resize', positionMenu);
   window.visualViewport?.removeEventListener('scroll', positionMenu);
 });
@@ -193,7 +219,8 @@ onBeforeUnmount(() => {
         :aria-label="`清空${label}`" @pointerdown.prevent @click="clear">×</button>
       <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
     </div>
-    <div v-if="open" class="popup" :class="{ above }">
+    <div v-if="open" ref="popup" class="popup" :class="{ above }" tabindex="-1"
+      @pointerdown="onPopupPointerDown" @mousedown="onPopupPointerDown" @keydown="keydown">
       <ul :id="`${id}-listbox`" role="listbox" :aria-label="label" class="results" :style="{ maxHeight: menuHeight }" @scroll="revealMore">
         <li v-for="(option, index) in visibleResults" :id="`${id}-option-${index}`" :key="option.id"
           role="option" :data-value="option.id" :aria-selected="option.id === modelValue" :class="{ active: activeIndex === index }"
@@ -236,6 +263,7 @@ input.has-selection::placeholder { color: var(--ink); opacity: 1; }
   border: 1px solid var(--line-strong); border-radius: var(--radius-2); background: var(--surface);
   box-shadow: var(--shadow-2); overflow: hidden;
 }
+.popup:focus { outline: 0; }
 .popup.above { top: auto; bottom: 100%; margin-top: 0; margin-bottom: .3rem; }
 .results { max-height: min(18rem, 45vh); overflow-y: auto; overscroll-behavior: contain; list-style: none; padding: .25rem; margin: 0; }
 [role='option'] { position: relative; display: grid; min-height: 44px; align-content: center; padding: .5rem 2rem .5rem .6rem; border-radius: 6px; cursor: pointer; overflow-wrap: anywhere; }
