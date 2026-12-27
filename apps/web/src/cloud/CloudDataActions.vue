@@ -153,17 +153,22 @@ function confirmDelete() {
 
 <style scoped>
 section, article, form, label { display: grid; gap: .75rem; min-width: 0; }
-article { padding: 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+article { padding: 1.15rem 1.25rem; border: 1px solid var(--line); border-radius: var(--radius-2); background: var(--surface-2); }
 h3, p { margin: 0; }
 p:empty { margin-block: -.375rem; }
-.info, .warning { background: var(--info-soft); padding: .75rem; border-radius: 8px; }
+.info, .warning { background: var(--info-soft); border: 1px solid var(--info-border); color: var(--info-ink); padding: .7rem .9rem; border-radius: var(--radius-1); font-size: .86rem; }
 .info button { display: block; margin-top: .5rem; }
-.warning { background: var(--warn-soft); }
-.choice { display: flex; align-items: center; cursor: pointer; min-height: 44px; }
-button, input:not([type=checkbox]) { min-height: 44px; min-width: 0; padding: .6rem; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
-button { cursor: pointer; }
-button:disabled { opacity: .6; cursor: not-allowed; }
-.primary { background: var(--brand); color: white; }
-.danger { background: var(--danger); color: white; }
-[role=alert] { color: var(--danger); }
+.warning { background: var(--warn-soft); border-color: var(--warn-border); color: var(--warn-ink); }
+.choice { display: flex; align-items: center; gap: .5rem; cursor: pointer; min-height: 44px; }
+button, input:not([type=checkbox]):not([type=file]) { min-height: 44px; min-width: 0; padding: .5rem .85rem; border: 1px solid var(--line-strong); border-radius: var(--radius-1); font: inherit; }
+input[type=file]::file-selector-button {
+  margin-right: .65rem; padding: .4rem .85rem; min-height: 36px;
+  border: 1px solid var(--brand-border); border-radius: 6px;
+  background: var(--brand-soft); color: var(--brand); font: inherit; font-weight: 600; cursor: pointer;
+}
+button { cursor: pointer; justify-self: start; }
+button:disabled { opacity: .55; cursor: not-allowed; }
+.primary { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 600; }
+.danger { background: var(--danger); border-color: var(--danger); color: #fff; font-weight: 600; }
+[role=alert] { color: var(--danger); font-weight: 550; }
 </style>

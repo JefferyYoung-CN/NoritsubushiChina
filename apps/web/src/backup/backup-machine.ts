@@ -108,7 +108,7 @@ export function isBusy(state: BackupState): boolean {
 }
 
 export function backupFileName(exportedOn: string): string {
-  return `noritsubushi-backup-${exportedOn}.json`;
+  return `railrecochina-backup-${exportedOn}.json`;
 }
 
 function codeOf(error: unknown): string | null {

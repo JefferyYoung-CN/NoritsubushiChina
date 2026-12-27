@@ -212,7 +212,7 @@ export function createApiClient({ baseUrl, getToken, fetchImpl = globalThis.fetc
     async exportBackup() {
       const response = await request('records/export');
       const filename = response.headers.get('Content-Disposition')?.match(/filename="?([\w.-]+\.json)"?/i)?.[1];
-      return Object.freeze({ text: await response.text(), filename: filename ?? 'noritsubushi-backup.v1.json' });
+      return Object.freeze({ text: await response.text(), filename: filename ?? 'railrecochina-backup.v1.json' });
     },
     async requestImportChallenge() { return challenge(await post('records/import-challenges')); },
     async importBackup({ confirmationCode, backup }: { confirmationCode: string; backup: BackupPackageV1 }) {

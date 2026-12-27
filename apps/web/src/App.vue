@@ -30,7 +30,7 @@ import { useCloudController } from './cloud/use-cloud-controller';
 import { useCloudDataActions } from './cloud/use-cloud-data-actions';
 import BackupPanel from './backup/BackupPanel.vue';
 import AdvancedPanel from './advanced/AdvancedPanel.vue';
-import FeedbackLink from './feedback/FeedbackLink.vue';
+import AppFooter from './integration/AppFooter.vue';
 import type { ServiceCandidate } from './advanced/chain';
 import { throughPairText } from './advanced/throughPairText';
 import type { PendingItem } from './advanced/panelTypes';
@@ -387,18 +387,19 @@ async function onAdvancedSave(payload: unknown): Promise<void> {
 function restartAdvanced(): void {
   advancedSaved.value = null; advancedError.value = ''; vehicleFeedback.value = null; savedVehicleOnPrompt = false;
 }
-onMounted(() => { document.title = '乘车记录 · NoritsubushiCN'; void load(); });
+onMounted(() => { document.title = '乘车记录 · RailrecoChina'; void load(); });
 onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(activeTimer); invalidate(); loader?.dispose(); workspace?.dispose(); });
 </script>
 <template>
   <a class="skip-link" href="#content">跳至主要内容</a>
-  <header class="masthead">
-    <a class="wordmark" href="./"><span class="mark">N</span> NoritsubushiCN<span class="sr-only"> 首页</span></a>
-    <span class="source-badge" :class="{ simulated: overview?.sourceKind === 'simulated' }"
-      role="status" aria-live="polite">{{ sourceBadge }}</span>
-    <button v-if="cloud.enabled" type="button" @click="openView('backup')">{{ inCloud ? '云端账号' : '本机保存' }}</button>
-    <span class="phase">线网 · 内部测试</span>
-  </header>
+  <div class="app-chrome">
+    <header class="masthead">
+      <a class="wordmark" href="./"><span class="mark">R</span> RailrecoChina<span class="sr-only"> 首页</span></a>
+      <span class="source-badge" :class="{ simulated: overview?.sourceKind === 'simulated' }"
+        role="status" aria-live="polite">{{ sourceBadge }}</span>
+      <button v-if="cloud.enabled" type="button" class="cloud-entry" @click="openView('backup')">{{ inCloud ? '云端账号' : '本机保存' }}</button>
+      <span class="phase">线网 · 内部测试</span>
+    </header>
     <nav v-if="state.kind === 'ready'" class="views" aria-label="功能视图">
       <div role="tablist" aria-label="功能视图" @keydown="onTabKey">
         <button v-for="entry in availability" :key="entry.id" type="button" role="tab"
@@ -407,9 +408,10 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
           :title="entry.enabled ? undefined : entry.reason" @click="openView(entry.id)">{{ entry.label }}</button>
       </div>
     </nav>
+  </div>
   <main id="content" tabindex="-1" :aria-busy="busy || state.kind === 'loading' ? 'true' : 'false'">
     <header class="page-head">
-      <p class="eyebrow">本地线网 · 完乘记录</p>
+      <p class="eyebrow">{{ inCloud ? '云端线网 · 完乘记录' : '本地线网 · 完乘记录' }}</p>
       <h1 id="page-title">{{ page.title }}</h1>
       <p class="page-lead">{{ inCloud ? page.lead.replace('本机', '云端') : page.lead }}</p>
     </header>
@@ -422,7 +424,6 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
     <div v-if="unsavedNotice" class="app-error" role="alert">{{ unsavedNotice.message }} <button type="button" class="small" @click="unsavedNotice.run()">重试保存</button></div>
     <p v-if="snapshotError" class="app-error" role="alert">{{ snapshotError }}</p>
     <div v-if="state.kind === 'ready'" :id="`panel-${view}`" role="tabpanel" :aria-labelledby="`tab-${view}`">
-      <SnapshotSummary v-if="view === 'stats' && overview" :overview="overview" :coverage="envelopeCoverage" />
       <div v-if="view === 'records' || view === 'advanced'" class="page-toolbar">
         <label class="date-field" :for="`${view}-page-date`">乘车日期
           <DateField :id="`${view}-page-date`" :value="bounds.onDate" :min="bounds.min" :max="bounds.max"
@@ -447,7 +448,9 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
     </template>
     <template v-else-if="view === 'stats'">
       <StatsPanel :data="statsData" :dimensions="statsDimensions" :calculation="calculation" :city-names="cityNames" :busy="busy || !!snapshotError"
-        :on-date="bounds.onDate" :min-date="bounds.min" :max-date="bounds.max" :scope="statsScope" @update:scope="statsScope = $event" @recalculate="recalculate" @change-date="setDate" />
+        :on-date="bounds.onDate" :min-date="bounds.min" :max-date="bounds.max" :scope="statsScope" :station-total="overview?.stationCount ?? null"
+        @update:scope="statsScope = $event" @recalculate="recalculate" @change-date="setDate" />
+      <SnapshotSummary v-if="overview" :overview="overview" :coverage="envelopeCoverage" />
     </template>
     <template v-else-if="view === 'map' && network">
       <CompletionMapPanel :network="network" :on-date="pageDates.map" :min-date="bounds.min" :max-date="bounds.max"
@@ -473,28 +476,21 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
         :services="advancedServices" :pending="advancedPending" :saved="advancedSaved" :save-error="advancedError" :vehicle-feedback="vehicleFeedback"
         :disabled="busy || !workspaceOpen || !!snapshotError"
         :through-service-pairs="throughServicePairs"
+        :through-pair-note="throughPairNote"
         @start="status = '已开始乘车行程'" @continue="status = '已继续乘车行程'" @rollback="status = '已回退上一条径路'"
         @save="onAdvancedSave" @delete="removeRecord($event.layer, $event.recordId)" @vehicle="saveVehicle"
         @restart="restartAdvanced" />
       <p v-else class="note" role="status">请先加载数据，再进入「乘车记录」页。</p>
-      <p class="note">{{ throughPairNote }}</p>
     </template>
     </div>
-    <aside class="usage" aria-labelledby="usage-title">
-      <h2 id="usage-title">使用范围</h2>
-      <p>本页用于内部数据与工程验证，尚不具备正式发布条件。记录、统计、备份、乘车记录与地图功能仍需人工验收。</p>
-      <p>坐标采用 WGS-84，数据遵循 <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>；地图的实际呈现仍需人工验收。</p>
-      <p>单写者约束：同一浏览器请只开一个标签页编辑；多标签页并发写入与跨会话幂等当前不做保证。</p>
-    </aside>
   </main>
-  <footer>
-    <!-- ODbL 署名固定可见：无论数据是否加载完成，页脚都给出完整文案与可达链接。 -->
-    <p class="app-attribution">{{ attributionPrefix }}<a :href="COPYRIGHT_URL" rel="noreferrer noopener" target="_blank">{{ COPYRIGHT_URL }}</a></p>
-    <p v-if="coordinateTableHref || sectionGeometryTableHref" class="app-attribution">
-      坐标数据按 ODbL 1.0 公开：<a v-if="coordinateTableHref" :href="coordinateTableHref" download data-asset="coordinates">下载坐标表</a>
-      <a v-if="sectionGeometryTableHref" :href="sectionGeometryTableHref" download data-asset="section-geometry">下载线形表（ODbL）</a>
-    </p>
-    <span>线网数据概览</span>
-    <FeedbackLink :snapshot-id="overview ? overview.snapshotId : null" :page="page.title" :error-code="feedbackErrorCode" />
-  </footer>
+  <AppFooter
+    :attribution-prefix="attributionPrefix"
+    :copyright-url="COPYRIGHT_URL"
+    :coordinate-table-href="coordinateTableHref"
+    :section-geometry-table-href="sectionGeometryTableHref"
+    :snapshot-id="overview ? overview.snapshotId : null"
+    :page-title="page.title"
+    :feedback-error-code="feedbackErrorCode"
+  />
 </template>

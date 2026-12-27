@@ -339,12 +339,12 @@ describe('App shell accessibility', () => {
     const wrapper = render();
     await flushPromises();
     const link = wrapper.find('.wordmark');
-    // axe label-content-name-mismatch：可访问名必须包含可见文本（含 .mark 的 N），
+    // axe label-content-name-mismatch：可访问名必须包含可见文本（含 .mark 的 R），
     // 因此不再用覆盖式 aria-label，改为可见文本 + sr-only 后缀。
     expect(link.attributes('aria-label')).toBeUndefined();
     expect(link.find('.mark').attributes('aria-hidden')).toBeUndefined();
     const name = link.text();
-    expect(name.startsWith('N NoritsubushiCN')).toBe(true);
+    expect(name.startsWith('R RailrecoChina')).toBe(true);
     expect(link.find('.sr-only').text()).toContain('首页');
   });
 });

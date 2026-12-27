@@ -23,7 +23,7 @@ defineExpose({ focusFeedback });
 </script>
 
 <template>
-  <!-- 加载/失败时占满一条醒目的状态卡；就绪后压成一条状态条，把首屏留给当前任务。 -->
+  <!-- 加载/失败时占满状态卡；就绪后压成极简单行状态条，把首屏留给当前任务。 -->
   <section class="data-panel" :class="loading ? 'is-loading' : error ? 'is-error' : overview ? 'is-ready' : ''"
     aria-label="应用数据状态" :aria-busy="loading">
     <p v-if="loading" class="loading" role="status">

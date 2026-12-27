@@ -132,7 +132,7 @@ describe('Canvas completion map poster', () => {
       callback(blob);
     });
     expect(await exportCompletionMapPng(input())).toEqual({ blob,
-      filename: 'noritsubushi-map-2024-04-01-standard.png', width: 1600, height: 1200,
+      filename: 'railrecochina-map-2024-04-01-standard.png', width: 1600, height: 1200,
       trackSections: 1, totalSections: 1 });
     expect(toBlob).toHaveBeenCalledWith(expect.any(Function), 'image/png');
   });

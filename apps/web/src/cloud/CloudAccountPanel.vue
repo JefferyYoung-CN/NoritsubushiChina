@@ -121,19 +121,21 @@ function register() {
 </template>
 
 <style scoped>
-section { overflow-wrap: anywhere; }
-fieldset, form, label { display: grid; gap: .75rem; min-width: 0; }
-fieldset { padding: 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
-form { margin-top: .75rem; }
+section { display: grid; gap: .85rem; overflow-wrap: anywhere; }
+fieldset, form, label { display: grid; gap: .65rem; min-width: 0; }
+fieldset { padding: 1.15rem 1.25rem; border: 1px solid var(--line); border-radius: var(--radius-2); background: var(--surface-2); margin: 0; }
+legend { font-weight: 700; color: var(--ink); padding: 0 .35rem; }
+form { margin-top: .5rem; }
 p, h3 { margin: 0; }
-.buttons, .choice { display: flex; gap: .6rem; align-items: center; }
+.buttons, .choice { display: flex; gap: .55rem; align-items: center; }
 .buttons { flex-wrap: wrap; }
 .choice, summary, button { cursor: pointer; min-height: 44px; }
-summary { line-height: 44px; }
-button, input:not([type=checkbox]) { min-height: 44px; min-width: 0; padding: .6rem; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
-button[aria-pressed=true], button[type=submit] { background: var(--brand); color: white; }
-button:disabled { cursor: not-allowed; opacity: .6; }
-.info, .warning { padding: .75rem; border-radius: 8px; background: var(--info-soft); }
-.warning { background: var(--warn-soft); }
-[role=alert] { color: var(--danger); }
+summary { line-height: 44px; font-weight: 600; color: var(--brand); }
+button, input:not([type=checkbox]) { min-height: 44px; min-width: 0; padding: .5rem .8rem; border: 1px solid var(--line-strong); border-radius: var(--radius-1); font: inherit; }
+button[aria-pressed=true], button[type=submit] { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 600; }
+button:disabled { cursor: not-allowed; opacity: .55; }
+.info, .warning { padding: .65rem .85rem; border-radius: var(--radius-1); font-size: .86rem; background: var(--info-soft); border: 1px solid var(--info-border); color: var(--info-ink); }
+.warning { background: var(--warn-soft); border-color: var(--warn-border); color: var(--warn-ink); }
+[role=status]:empty, [role=alert]:empty { margin-block: -.4rem; }
+[role=alert] { color: var(--danger); font-weight: 550; }
 </style>

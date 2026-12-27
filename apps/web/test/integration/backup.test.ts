@@ -103,7 +103,7 @@ describe('导出', () => {
     const failed = reduceBackup(exporting, { type: 'export-failed', message: '磁盘已满', code: 'E_STORAGE' });
     expect(failed.phase).toBe('error');
     expect(failed.errorCode).toBe('E_STORAGE');
-    expect(backupFileName('2024-06-10')).toBe('noritsubushi-backup-2024-06-10.json');
+    expect(backupFileName('2024-06-10')).toBe('railrecochina-backup-2024-06-10.json');
   });
 });
 

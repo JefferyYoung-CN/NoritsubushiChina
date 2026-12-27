@@ -301,7 +301,7 @@ export function createWorkspace(options: WorkspaceOptions = {}): Workspace {
     async exportBackup(exportedOn) {
       const current = requirePort();
       const text = await encodeBackup(current.read().facts);
-      return { text, filename: `noritsubushi-backup-${exportedOn}.json` };
+      return { text, filename: `railrecochina-backup-${exportedOn}.json` };
     },
     async previewImport(text) {
       return prepareImport(requirePort(), text);

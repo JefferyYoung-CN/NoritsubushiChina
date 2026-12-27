@@ -232,121 +232,123 @@ function select(stationId: string): void {
     <!-- 缺坐标或没有站点时不画任何图形，也不补造底图：直接给出可读降级说明。 -->
     <p v-if="!view.available" class="transit-map__notice" role="status">{{ view.message }}</p>
     <template v-else>
-      <svg
-        class="transit-map__canvas"
-        :class="{ 'transit-map__canvas--dragging': dragging }"
-        role="img"
-        :viewBox="viewBox"
-        :aria-labelledby="`${uid}-title ${uid}-desc`"
-        preserveAspectRatio="xMidYMid meet"
-        focusable="false"
-        @wheel.prevent="wheel"
-        @pointerdown="pointerDown"
-        @pointermove="pointerMove"
-        @pointerup="pointerEnd"
-        @pointercancel="pointerEnd"
-        @lostpointercapture="pointerEnd"
-        @pointerleave="!suppressClick && pointerEnd($event)"
-        @click.capture="guardClick"
-      >
-        <title :id="`${uid}-title`">{{ title }}</title>
-        <desc :id="`${uid}-desc`">{{ sceneDescription }}</desc>
+      <div class="transit-map__stage">
+        <svg
+          class="transit-map__canvas"
+          :class="{ 'transit-map__canvas--dragging': dragging }"
+          role="img"
+          :viewBox="viewBox"
+          :aria-labelledby="`${uid}-title ${uid}-desc`"
+          preserveAspectRatio="xMidYMid meet"
+          focusable="false"
+          @wheel.prevent="wheel"
+          @pointerdown="pointerDown"
+          @pointermove="pointerMove"
+          @pointerup="pointerEnd"
+          @pointercancel="pointerEnd"
+          @lostpointercapture="pointerEnd"
+          @pointerleave="!suppressClick && pointerEnd($event)"
+          @click.capture="guardClick"
+        >
+          <title :id="`${uid}-title`">{{ title }}</title>
+          <desc :id="`${uid}-desc`">{{ sceneDescription }}</desc>
 
-        <g class="transit-map__viewport" :transform="viewportTransform">
-        <g class="transit-map__sections" aria-hidden="true">
-          <path
-            v-for="section in view.sections"
-            :key="section.id"
-            class="transit-map__section"
-            :data-section-id="section.id"
-            :data-status="section.status"
-            :data-geometry="section.geometryState"
-            :d="section.points.map((point, index) => `${index ? 'L' : 'M'} ${point.x} ${point.y}`).join(' ')"
-            :stroke="visual(section).stroke"
-            :stroke-width="visual(section).width * compensation"
-            :stroke-dasharray="visual(section).dash"
-            :opacity="visual(section).opacity"
-            stroke-linecap="round"
-            fill="none"
-          />
-        </g>
-
-        <g v-if="showStations" class="transit-map__labels" aria-hidden="true">
-          <text
-            v-for="label in view.labels"
-            :key="label.id"
-            class="transit-map__label"
-            :data-station-id="label.id"
-            :x="label.textX"
-            :y="label.textY"
-            :text-anchor="label.textAnchor"
-            :font-size="11 * compensation"
-            :style="{ strokeWidth: `${2.5 * compensation}px` }"
-            :fill="STATION_LABEL"
-          >
-            {{ label.text }}
-          </text>
-        </g>
-
-        <g v-if="showStations" class="transit-map__stations">
-          <!-- 键盘可达：每个车站是一个可聚焦按钮，回车/空格与点击等价；选中态同时用文本与圆环表达。 -->
-          <g
-            v-for="station in view.stations"
-            :key="station.id"
-            class="map-station"
-            :class="{
-              'map-station--selected': station.selected,
-              'map-station--highlighted': station.highlighted,
-            }"
-            :data-station-id="station.id"
-            role="button"
-            tabindex="0"
-            :aria-label="stationAriaLabel(station)"
-            :aria-pressed="station.selected ? 'true' : 'false'"
-            @click="select(station.id)"
-            @keydown.enter.prevent="select(station.id)"
-            @keydown.space.prevent="select(station.id)"
-          >
-            <!-- r=22：390px 视图下 SVG 缩放约 0.59，视觉圆点不变但命中圈 ≥24px；删除 :focus{outline:none}，保留全局焦点轮廓。 -->
-            <circle class="map-station__hit" :cx="station.point.x" :cy="station.point.y" r="22" fill="transparent" vector-effect="non-scaling-stroke" />
-            <circle
-              class="map-station__dot"
-              :cx="station.point.x"
-              :cy="station.point.y"
-              :r="stationRadius(station)"
-              :fill="station.completion === 'visited' ? VISITED_STATION_FILL : station.completion === 'unvisited' ? UNVISITED_STATION_FILL : station.selected ? STATION_RING : STATION_FILL"
-              :stroke="station.completion === 'visited' ? '#ffffff' : station.completion === 'unvisited' ? '#94a3b8' : STATION_RING"
-              :stroke-width="1.5 * compensation"
-            />
-            <circle
-              v-if="station.highlighted"
-              class="map-station__highlight"
-              :cx="station.point.x"
-              :cy="station.point.y"
-              :r="8 * compensation"
+          <g class="transit-map__viewport" :transform="viewportTransform">
+          <g class="transit-map__sections" aria-hidden="true">
+            <path
+              v-for="section in view.sections"
+              :key="section.id"
+              class="transit-map__section"
+              :data-section-id="section.id"
+              :data-status="section.status"
+              :data-geometry="section.geometryState"
+              :d="section.points.map((point, index) => `${index ? 'L' : 'M'} ${point.x} ${point.y}`).join(' ')"
+              :stroke="visual(section).stroke"
+              :stroke-width="visual(section).width * compensation"
+              :stroke-dasharray="visual(section).dash"
+              :opacity="visual(section).opacity"
+              stroke-linecap="round"
               fill="none"
-              :stroke="STATION_RING"
-              :stroke-width="1.5 * compensation"
-              stroke-dasharray="3 3"
-            />
-            <circle
-              v-if="station.selected"
-              class="map-station__ring"
-              :cx="station.point.x"
-              :cy="station.point.y"
-              :r="8 * compensation"
-              fill="none"
-              :stroke="STATION_RING"
-              :stroke-width="2.5 * compensation"
             />
           </g>
-        </g>
-        </g>
-      </svg>
-      <div class="transit-map__controls" role="group" aria-label="地图缩放控制">
-        <button type="button" :disabled="scale >= 12" @click="zoom(1.5)">放大</button>
-        <button type="button" :disabled="scale <= 1" @click="zoom(1 / 1.5)">缩小</button>
-        <button type="button" @click="reset">复位</button>
+
+          <g v-if="showStations" class="transit-map__labels" aria-hidden="true">
+            <text
+              v-for="label in view.labels"
+              :key="label.id"
+              class="transit-map__label"
+              :data-station-id="label.id"
+              :x="label.textX"
+              :y="label.textY"
+              :text-anchor="label.textAnchor"
+              :font-size="11 * compensation"
+              :style="{ strokeWidth: `${2.5 * compensation}px` }"
+              :fill="STATION_LABEL"
+            >
+              {{ label.text }}
+            </text>
+          </g>
+
+          <g v-if="showStations" class="transit-map__stations">
+            <!-- 键盘可达：每个车站是一个可聚焦按钮，回车/空格与点击等价；选中态同时用文本与圆环表达。 -->
+            <g
+              v-for="station in view.stations"
+              :key="station.id"
+              class="map-station"
+              :class="{
+                'map-station--selected': station.selected,
+                'map-station--highlighted': station.highlighted,
+              }"
+              :data-station-id="station.id"
+              role="button"
+              tabindex="0"
+              :aria-label="stationAriaLabel(station)"
+              :aria-pressed="station.selected ? 'true' : 'false'"
+              @click="select(station.id)"
+              @keydown.enter.prevent="select(station.id)"
+              @keydown.space.prevent="select(station.id)"
+            >
+              <!-- r=22：390px 视图下 SVG 缩放约 0.59，视觉圆点不变但命中圈 ≥24px；删除 :focus{outline:none}，保留全局焦点轮廓。 -->
+              <circle class="map-station__hit" :cx="station.point.x" :cy="station.point.y" r="22" fill="transparent" vector-effect="non-scaling-stroke" />
+              <circle
+                class="map-station__dot"
+                :cx="station.point.x"
+                :cy="station.point.y"
+                :r="stationRadius(station)"
+                :fill="station.completion === 'visited' ? VISITED_STATION_FILL : station.completion === 'unvisited' ? UNVISITED_STATION_FILL : station.selected ? STATION_RING : STATION_FILL"
+                :stroke="station.completion === 'visited' ? '#ffffff' : station.completion === 'unvisited' ? '#94a3b8' : STATION_RING"
+                :stroke-width="1.5 * compensation"
+              />
+              <circle
+                v-if="station.highlighted"
+                class="map-station__highlight"
+                :cx="station.point.x"
+                :cy="station.point.y"
+                :r="8 * compensation"
+                fill="none"
+                :stroke="STATION_RING"
+                :stroke-width="1.5 * compensation"
+                stroke-dasharray="3 3"
+              />
+              <circle
+                v-if="station.selected"
+                class="map-station__ring"
+                :cx="station.point.x"
+                :cy="station.point.y"
+                :r="8 * compensation"
+                fill="none"
+                :stroke="STATION_RING"
+                :stroke-width="2.5 * compensation"
+              />
+            </g>
+          </g>
+          </g>
+        </svg>
+        <div class="transit-map__controls" role="group" aria-label="地图缩放控制">
+          <button type="button" :disabled="scale >= 12" @click="zoom(1.5)">放大</button>
+          <button type="button" :disabled="scale <= 1" @click="zoom(1 / 1.5)">缩小</button>
+          <button type="button" @click="reset">复位</button>
+        </div>
       </div>
 
       <MapLegend
@@ -389,6 +391,16 @@ function select(stationId: string): void {
   min-width: 0;
 }
 
+.transit-map__stage {
+  position: relative;
+  background-color: #eff3ef;
+  background-image: radial-gradient(#d2dcd4 1px, transparent 1px);
+  background-size: 20px 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-2);
+  overflow: hidden;
+}
+
 /* 关键：宽度跟随容器、按 viewBox 比例缩放，390px 窄屏下不会横向溢出。 */
 .transit-map__canvas {
   display: block;
@@ -402,7 +414,36 @@ function select(stationId: string): void {
 }
 
 .transit-map__canvas--dragging, .transit-map__canvas--dragging * { cursor: grabbing; }
-.transit-map__controls { display: flex; gap: 8px; margin-top: 8px; }
+.transit-map__controls {
+  position: absolute;
+  left: .75rem;
+  bottom: .75rem;
+  display: inline-flex;
+  background: rgb(255 255 255 / 92%);
+  backdrop-filter: blur(6px);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-1);
+  box-shadow: var(--shadow-1);
+  overflow: hidden;
+}
+.transit-map__controls button {
+  min-height: 36px;
+  padding: .25rem .75rem;
+  font-size: .82rem;
+  border: 0;
+  border-right: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+.transit-map__controls button:last-child { border-right: 0; }
+.transit-map__controls button:hover:not(:disabled) { background: var(--brand-soft); }
+
+@media (max-width: 520px) {
+  .transit-map__controls {
+    position: static;
+    margin: .5rem;
+  }
+}
 
 .transit-map__section {
   pointer-events: none;

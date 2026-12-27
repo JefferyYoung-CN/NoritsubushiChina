@@ -34,6 +34,7 @@ defineProps<{
 </template>
 
 <style scoped>
-.snapshot { display: grid; gap: .9rem; }
-.snapshot .note { padding-top: .3rem; border-top: 1px solid var(--line); font-size: .82rem; }
+.snapshot { display: grid; gap: .75rem; margin-bottom: 0; background: var(--surface-2); }
+.snapshot .counts div { background: var(--surface); }
+.snapshot .note { padding-top: .5rem; border-top: 1px solid var(--line); font-size: .8rem; color: var(--ink-3); }
 </style>

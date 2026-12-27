@@ -27,7 +27,7 @@ function mountPanel(overrides: Partial<Props> = {}) {
     sectionGeometry: new Map([['hidden-section-a', [[20, 10], [20.1, 10.1]] as const]]), ...overrides } });
 }
 function setup(overrides: Partial<Props> = {}) { const wrapper = mountPanel(overrides); wrappers.push(wrapper); return wrapper; }
-const result = { blob: new Blob(['png'], { type: 'image/png' }), filename: 'noritsubushi-map-2024-04-01-standard.png', width: 1600, height: 1200, trackSections: 1, totalSections: 2 } as const;
+const result = { blob: new Blob(['png'], { type: 'image/png' }), filename: 'railrecochina-map-2024-04-01-standard.png', width: 1600, height: 1200, trackSections: 1, totalSections: 2 } as const;
 function mockUrls() {
   const createObjectURL = vi.fn().mockReturnValue('blob:poster');
   const revokeObjectURL = vi.fn();
@@ -88,7 +88,7 @@ describe('完乘地图主面板', () => {
     expect(exportPng.mock.calls[0][0]).toMatchObject({ preset: 'standard', includeRetired: true, summary: { completedSections: 1 } });
     resolve(result); await flushPromises();
     expect(wrapper.get('img').attributes('src')).toBe('blob:poster');
-    expect(wrapper.get('a[download]').attributes()).toMatchObject({ href: 'blob:poster', download: 'noritsubushi-map-2024-04-01-standard.png' });
+    expect(wrapper.get('a[download]').attributes()).toMatchObject({ href: 'blob:poster', download: 'railrecochina-map-2024-04-01-standard.png' });
     await button.trigger('click'); await flushPromises();
     expect(urls.revokeObjectURL).toHaveBeenCalledTimes(1);
     await wrapper.findAll('button').find(row => row.text() === '关闭预览')!.trigger('click');

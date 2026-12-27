@@ -58,7 +58,6 @@ async function exportPoster() {
       sectionGeometry: props.sectionGeometry, summary: data.value.summary, preset: preset.value,
       sourceKind: props.sourceKind, attribution: props.attribution, snapshotId: props.network.snapshotId,
     });
-    // 导出无法取消；卸载后的结果不再创建 URL，避免失去释放入口。
     if (disposed) return;
     previewUrl.value = URL.createObjectURL(result.blob);
     filename.value = result.filename;
@@ -72,62 +71,86 @@ onUnmounted(() => { disposed = true; closePreview(); });
 <template>
   <section class="completion-map-panel" aria-label="完乘地图">
     <div class="map-filters" role="group" aria-label="地图筛选">
-      <label for="map-page-date">地图日期
+      <label class="filter-field" for="map-page-date"><span>地图日期</span>
         <DateField id="map-page-date" :value="onDate" :min="minDate" :max="maxDate" :disabled="busy"
           @change="emit('changeDate', $event)" />
       </label>
-      <label for="map-layer">完乘口径
+      <label class="filter-field" for="map-layer"><span>完乘口径</span>
         <select id="map-layer" v-model="scope.layer">
           <option v-for="(label, value) in layerNames" :key="value" :value="value">{{ label }}</option>
         </select>
       </label>
-      <label for="map-city">城市
+      <label class="filter-field" for="map-city"><span>城市</span>
         <select id="map-city" v-model="scope.cityId">
           <option value="all">全部城市</option>
           <option v-for="city in data.cityOptions" :key="city.id" :value="city.id">{{ city.name }}</option>
         </select>
       </label>
-      <label for="map-line">线路
+      <label class="filter-field" for="map-line"><span>线路</span>
         <select id="map-line" v-model="scope.lineId">
           <option value="all">全部线路</option>
           <option v-for="line in data.lineOptions" :key="line.id" :value="line.id">{{ line.name }}</option>
         </select>
       </label>
-      <label><input id="map-retired" v-model="scope.includeRetired" type="checkbox" />包含废线</label>
+      <label class="filter-check" for="map-retired">
+        <input id="map-retired" v-model="scope.includeRetired" type="checkbox" />
+        <span>包含废线</span>
+      </label>
     </div>
-    <div v-if="!completionReady" :role="snapshotError || calculation.kind === 'failed' ? 'alert' : 'status'">
-      {{ notice }}
-      <button v-if="calculation.retryable" type="button" :disabled="busy" @click="emit('recalculate')">重新计算</button>
+
+    <div v-if="!completionReady" class="map-banner" :class="{ 'is-error': !!(snapshotError || calculation.kind === 'failed') }"
+      :role="snapshotError || calculation.kind === 'failed' ? 'alert' : 'status'">
+      <span>{{ notice }}</span>
+      <button v-if="calculation.retryable" type="button" class="primary small" :disabled="busy" @click="emit('recalculate')">重新计算</button>
     </div>
+
     <dl class="map-summary" aria-label="当前范围摘要">
-      <div><dt>已乘里程 / 总里程</dt><dd>{{ completionReady ? km(data.summary.completedLengthMetres) : '—' }} / {{ km(data.summary.totalLengthMetres) }} km
-        （{{ completionReady ? data.summary.mileagePercent?.toFixed(1) ?? '—' : '—' }}%）</dd></div>
-      <div><dt>已乘区间 / 总区间</dt><dd>{{ completionReady ? data.summary.completedSections : '—' }} / {{ data.summary.totalSections }}</dd></div>
-      <div><dt>真实线形覆盖段数</dt><dd>{{ data.summary.trackSectionCount }} / {{ data.summary.totalSections }}</dd></div>
+      <div class="summary-tile summary-tile--brand">
+        <dt>已乘里程 / 总里程</dt>
+        <dd>{{ completionReady ? km(data.summary.completedLengthMetres) : '—' }} / {{ km(data.summary.totalLengthMetres) }} km
+          （{{ completionReady ? data.summary.mileagePercent?.toFixed(1) ?? '—' : '—' }}%）</dd>
+      </div>
+      <div class="summary-tile">
+        <dt>已乘区间 / 总区间</dt>
+        <dd>{{ completionReady ? data.summary.completedSections : '—' }} / {{ data.summary.totalSections }}</dd>
+      </div>
+      <div class="summary-tile">
+        <dt>真实线形覆盖段数</dt>
+        <dd>{{ data.summary.trackSectionCount }} / {{ data.summary.totalSections }}</dd>
+      </div>
     </dl>
+
     <TransitMap :network="network" :on-date="onDate" :stations="data.stations" :sections="data.sections"
       :section-geometry="sectionGeometry" :include-retired="scope.includeRetired" :show-stations="false"
       :show-completion-legend="completionReady"
-      :source-kind="sourceKind" :width="960" :height="640" />
+      :source-kind="sourceKind" :width="1120" :height="680" />
+
     <section aria-label="导出完乘地图海报" class="map-export">
-      <h3>导出 PNG 完乘地图海报</h3>
-      <label for="map-export-preset">画幅预设
-        <select id="map-export-preset" v-model="preset" :disabled="exporting">
-          <option v-for="item in MAP_EXPORT_PRESETS" :key="item.id" :value="item.id">{{ item.label }}</option>
-        </select>
-      </label>
-      <button class="map-export-button" type="button" :disabled="exporting || !!exportDisabledReason" aria-describedby="map-export-status" @click="exportPoster">
-        {{ exporting ? '正在生成图片…' : '导出完乘地图（PNG）' }}
-      </button>
-      <p id="map-export-status" role="status">{{ exporting ? '正在生成图片…' : exportDisabledReason }}</p>
-      <div v-if="exportError" role="alert">{{ exportError }}
-        <button type="button" :disabled="exporting || !!exportDisabledReason" @click="exportPoster">重试导出</button>
+      <div class="map-export__head">
+        <h3>导出 PNG 完乘地图海报</h3>
+        <p id="map-export-status" class="map-export__status" role="status">{{ exporting ? '正在生成图片…' : exportDisabledReason }}</p>
+      </div>
+      <div class="map-export__controls">
+        <label class="filter-field" for="map-export-preset"><span>画幅预设</span>
+          <select id="map-export-preset" v-model="preset" :disabled="exporting">
+            <option v-for="item in MAP_EXPORT_PRESETS" :key="item.id" :value="item.id">{{ item.label }}</option>
+          </select>
+        </label>
+        <button class="map-export-button primary" type="button" :disabled="exporting || !!exportDisabledReason" aria-describedby="map-export-status" @click="exportPoster">
+          {{ exporting ? '正在生成图片…' : '导出完乘地图（PNG）' }}
+        </button>
+      </div>
+      <div v-if="exportError" class="map-export__error" role="alert">
+        <span>{{ exportError }}</span>
+        <button type="button" class="small" :disabled="exporting || !!exportDisabledReason" @click="exportPoster">重试导出</button>
       </div>
       <div v-if="previewUrl" class="map-preview">
         <p role="status">图片已生成，可以下载。</p>
         <img :src="previewUrl" alt="已生成的完乘地图海报预览" />
-        <a :href="previewUrl" :download="filename">下载 PNG 图片</a>
-        <button type="button" @click="closePreview">关闭预览</button>
+        <div class="map-preview__actions">
+          <a class="download-link" :href="previewUrl" :download="filename">下载 PNG 图片</a>
+          <button type="button" class="small" @click="closePreview">关闭预览</button>
+        </div>
       </div>
     </section>
   </section>
@@ -135,12 +158,77 @@ onUnmounted(() => { disposed = true; closePreview(); });
 
 <style scoped>
 .completion-map-panel { display: grid; gap: 1rem; min-width: 0; }
-.map-filters { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
-.map-filters label, .map-export label { display: grid; gap: .25rem; }
-.map-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .75rem; margin: 0; }
-.map-summary > div, .map-export { padding: .8rem; border: 1px solid #cbd5e1; border-radius: .5rem; }
-.map-summary dd { margin: .4rem 0 0; font-weight: 600; }
-.map-export { display: grid; gap: .75rem; }
-.map-preview img { display: block; max-width: 100%; height: auto; }
-.map-preview a { margin-right: 1rem; }
+
+/* 统一筛选栏：彻底替换错位复选框与杂乱间距 */
+.map-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+  align-items: end;
+  gap: .75rem .9rem;
+  padding: .9rem 1rem;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-2);
+}
+.filter-field { display: grid; gap: .3rem; font-size: .84rem; font-weight: 600; color: var(--ink-2); min-width: 0; }
+.filter-field select, .filter-field :deep(input) { width: 100%; min-width: 0; min-height: 42px; padding: 0 .65rem; }
+.filter-field select { padding-right: 2.2rem; }
+.filter-check {
+  display: inline-flex; align-items: center; gap: .45rem;
+  min-height: 42px; padding: 0 .85rem; width: fit-content;
+  background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-1);
+  font-size: .88rem; font-weight: 550; color: var(--ink); cursor: pointer; white-space: nowrap;
+}
+.filter-check input { width: 1rem; height: 1rem; margin: 0; flex: none; }
+
+.map-banner {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem;
+  padding: .65rem .95rem; border-radius: var(--radius-1);
+  background: var(--info-soft); border: 1px solid var(--info-border); color: var(--info-ink); font-size: .88rem;
+}
+.map-banner.is-error { background: var(--warn-soft); border-color: var(--warn-border); color: var(--warn-ink); }
+
+.map-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .75rem; margin: 0; }
+.summary-tile {
+  padding: .85rem 1rem;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-2);
+}
+.summary-tile--brand { background: var(--brand-tint); border-color: var(--brand-border); }
+.summary-tile dt { font-size: .78rem; font-weight: 600; color: var(--ink-3); }
+.summary-tile dd {
+  margin: .3rem 0 0; font-size: 1.08rem; font-weight: 700;
+  color: var(--ink); font-variant-numeric: tabular-nums;
+}
+.summary-tile--brand dd { color: var(--brand); }
+
+/* 海报导出卡片 */
+.map-export {
+  display: grid; gap: .85rem; padding: 1.1rem 1.25rem;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-2);
+}
+.map-export__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .3rem 1rem; }
+.map-export__head h3 { margin: 0; font-size: .98rem; }
+.map-export__status { margin: 0; font-size: .82rem; color: var(--ink-3); }
+.map-export__status:empty { display: none; }
+.map-export__controls {
+  display: flex; flex-wrap: wrap; align-items: end; gap: .75rem 1rem;
+}
+.map-export__controls .filter-field { flex: 1 1 16rem; max-width: 24rem; }
+.map-export__error {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .6rem;
+  padding: .6rem .85rem; background: var(--danger-soft); border: 1px solid var(--danger-border);
+  border-radius: var(--radius-1); color: var(--danger); font-size: .86rem;
+}
+.map-preview {
+  display: grid; gap: .75rem; padding: .9rem;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-1);
+}
+.map-preview img { display: block; max-width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--line); }
+.map-preview__actions { display: flex; flex-wrap: wrap; align-items: center; gap: .85rem; }
+.download-link {
+  display: inline-flex; align-items: center; min-height: 36px; padding: .35rem .9rem;
+  background: var(--brand); color: #fff; border-radius: var(--radius-1);
+  text-decoration: none; font-size: .86rem; font-weight: 600;
+}
+.download-link:hover { background: var(--brand-hover); color: #fff; }
 </style>

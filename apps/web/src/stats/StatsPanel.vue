@@ -1,10 +1,11 @@
 <script setup lang="ts">
 /**
- * 统计面板：四种维度、分类小计、里程/区间数和统计基准日、
- * 无里程标识与旧结果/失败/重试反馈。数值全部来自统计模块，组件不重算。
+ * 统计面板：方案 B 顶部圆环完乘总览 + 方案 A 清晰维度筛选与对比表。
+ * 数值全部来自统计模块，组件只做格式化与可视化比率换算，不重算口径。
  */
 import SearchSelect from '../components/SearchSelect.vue';
 import DateField from '../components/DateField.vue';
+import StatsRingGauge from './StatsRingGauge.vue';
 import { computed, ref, watch } from 'vue';
 import type { CalculationView } from './calculation';
 import { canRecalculate } from './calculation';
@@ -14,6 +15,7 @@ import {
   statisticsRows,
   statisticsTotals,
   statisticsSubtitle,
+  type StatSummary,
   type StatisticsBasis,
   type DimensionStatistics,
   type StatisticsData,
@@ -31,16 +33,22 @@ const props = defineProps<{
   maxDate?: string;
   scope?: StatisticsScope;
   dimensions?: DimensionStatistics | null;
+  stationTotal?: number | null;
 }>();
 const emit = defineEmits<{ recalculate: []; 'change-date': [onDate: string]; 'update:scope': [scope: StatisticsScope] }>();
 
-const dimensionOptions = [{ id: 'area', label: '城市' }, { id: 'operators', label: '运营商' }, { id: 'physicalLines', label: '物理线路' }, { id: 'lines', label: '运营线路' }];
+const dimensionOptions = [
+  { id: 'area', label: '城市' },
+  { id: 'operators', label: '运营商' },
+  { id: 'physicalLines', label: '物理线路' },
+  { id: 'lines', label: '运营线路' },
+];
 const basis = ref<StatisticsBasis>(props.scope?.basis ?? 'mileage');
 const area = ref<string>(props.scope?.area ?? 'all');
 const dimension = ref<StatisticsDimension>(props.scope?.dimension ?? 'area');
 const includeRetired = ref(props.scope?.includeRetired ?? true);
 const onDate = ref(props.onDate ?? props.data?.onDate ?? '');
-/** DateField 只在完整合法且落在 min..max 内时回调；这里再通知 App 夹取到已验证快照。 */
+
 function changeDate(next: string): void {
   onDate.value = next;
   emit('change-date', next);
@@ -50,22 +58,61 @@ const currentScope = computed<StatisticsScope>(() => ({
 }));
 watch(currentScope, scope => emit('update:scope', scope));
 watch(() => props.onDate ?? props.data?.onDate, date => { onDate.value = date ?? ''; });
+
 const rows = computed(() =>
   props.data ? statisticsRows(props.data, currentScope.value, props.cityNames, props.dimensions) : [],
 );
-const totals = computed(() => props.data && rows.value.length ? statisticsTotals(props.data, currentScope.value) : []);
+const totals = computed(() => (props.data && rows.value.length ? statisticsTotals(props.data, currentScope.value) : []));
 const cities = computed(() => (props.data ? allCityOptions(props.data, props.cityNames) : []));
 const subtitle = computed(() =>
   props.data ? statisticsSubtitle(props.data, currentScope.value) : '尚无统计数据。',
 );
 const retryable = computed(() => canRecalculate(props.calculation));
-/** 合计区的可访问描述直接复用可见卡片，避免再写一份隐藏文案导致读屏重复。 */
 const totalsDescribedBy = computed(() => totals.value.map((_, index) => `stats-total-${index}`).join(' '));
 const calc = ref<HTMLElement | null>(null);
-// 统计失败时把焦点送到错误摘要（flush:'post' 保证 DOM 已更新），读屏不必停在触发按钮上。
+
 watch(() => props.calculation.kind, kind => {
   if (kind === 'failed') calc.value?.focus();
 }, { flush: 'post' });
+
+function summaryPercent(summary: StatSummary, currentBasis: StatisticsBasis): number | null {
+  if (currentBasis === 'mileage') {
+    if (summary.denominator.noMileageLabel || summary.denominator.statisticsBasis === 'sections') return null;
+    const den = summary.denominator.lengthMetres;
+    const com = summary.completed.lengthMetres;
+    if (den === null || com === null || den <= 0) return den === 0 ? 0 : null;
+    return (com / den) * 100;
+  }
+  const den = summary.denominator.sectionCount;
+  return den > 0 ? (summary.completed.sectionCount / den) * 100 : 0;
+}
+
+const totalPercents = computed<Readonly<Record<string, number | null>>>(() => {
+  if (!props.data) return {} as Readonly<Record<string, number | null>>;
+  return {
+    'total:normal': summaryPercent(props.data.normal, basis.value),
+    'total:retired': summaryPercent(props.data.retired, basis.value),
+  };
+});
+
+/** 伴生第三枚圆环：展示全网已乘坐车站进度（每站只归属单一城市，累加即去重总数）。 */
+const stationRing = computed(() => {
+  if (!props.data || !totals.value.length || !props.stationTotal || props.stationTotal <= 0) return null;
+  const visited = props.data.cities.reduce((sum, city) => sum + city.completedStationCount, 0);
+  return {
+    visited,
+    total: props.stationTotal,
+    percent: (visited / props.stationTotal) * 100,
+  };
+});
+
+/** 从已格式化文本安全提取比率供表格迷你进度条使用（纯视觉装饰）。 */
+function parseRowPercent(completed: string, denominator: string): number | null {
+  const c = Number.parseFloat(completed);
+  const d = Number.parseFloat(denominator);
+  if (!Number.isFinite(c) || !Number.isFinite(d) || d <= 0) return null;
+  return Math.max(0, Math.min(100, (c / d) * 100));
+}
 </script>
 
 <template>
@@ -75,60 +122,97 @@ watch(() => props.calculation.kind, kind => {
       <p class="subtitle">{{ subtitle }}</p>
     </div>
 
+    <div class="calc-bar" :class="`calc-bar--${calculation.kind}`">
+      <p id="stats-calc" ref="calc" class="calc" :class="calculation.kind" role="status" aria-live="polite" tabindex="-1">
+        {{ calculation.message }}
+        <span v-if="calculation.showsOldResult" class="old" aria-hidden="true">旧结果</span>
+      </p>
+      <button v-if="retryable" type="button" class="small"
+        :class="{ primary: calculation.kind !== 'ready' }" :disabled="busy" @click="emit('recalculate')">
+        {{ calculation.kind === 'failed' ? '重试统计' : '重新计算' }}
+      </button>
+    </div>
+
+    <!-- 方案 B 圆环完乘总览：合计整组保持单个 Tab 停留点与完整 ARIA 描述 -->
+    <div v-if="totals.length" class="stats-rings" :class="{ 'has-station-ring': !!stationRing }">
+      <div class="totals" role="group" tabindex="0" aria-label="统计合计" :aria-describedby="totalsDescribedBy">
+        <span v-for="(total, index) in totals" :id="`stats-total-${index}`" :key="total.id" class="total">
+          <StatsRingGauge
+            :percent="totalPercents[total.id] ?? null"
+            :tone="total.retired ? 'muted' : 'brand'"
+          />
+          <span class="total__body">
+            <span class="total__label">{{ total.label }}</span>
+            <span class="total__value">{{ total.completed }} / {{ total.denominator }}</span>
+            <small v-if="total.note">{{ total.note }}</small>
+          </span>
+        </span>
+      </div>
+
+      <div v-if="stationRing" class="ring-extra" aria-label="全网已乘坐车站概览">
+        <StatsRingGauge :percent="stationRing.percent" tone="teal" />
+        <div class="total__body">
+          <span class="total__label">全网已乘坐车站</span>
+          <span class="total__value">{{ formatStations(stationRing.visited) }} / {{ formatStations(stationRing.total) }}</span>
+          <small>仅由乘车记录的出发站与到达站贡献</small>
+        </div>
+      </div>
+    </div>
+
     <div class="controls">
       <SearchSelect id="stats-dimension" label="统计维度" :model-value="dimension" :options="dimensionOptions"
         :disabled="busy" :clearable="false" @update:model-value="dimension = $event as StatisticsDimension" />
       <fieldset class="basis">
         <legend>统计口径</legend>
-        <label><input v-model="basis" type="radio" value="mileage" :disabled="busy" /> 里程</label>
-        <label><input v-model="basis" type="radio" value="sections" :disabled="busy" /> 区间数</label>
+        <div class="basis__pills">
+          <label class="basis__pill" :class="{ active: basis === 'mileage' }">
+            <input v-model="basis" type="radio" value="mileage" :disabled="busy" /> 里程
+          </label>
+          <label class="basis__pill" :class="{ active: basis === 'sections' }">
+            <input v-model="basis" type="radio" value="sections" :disabled="busy" /> 区间数
+          </label>
+        </div>
       </fieldset>
       <template v-if="dimension === 'area'">
         <SearchSelect id="stats-area" v-model="area" label="范围" :options="cities" :disabled="busy" :clearable="false" />
       </template>
-      <label class="check"><input v-model="includeRetired" type="checkbox" :disabled="busy" /> 含废线</label>
-      <!-- 名称只由这个原生 label 提供；再给分组传 aria-labelledby 会让读屏器念两遍「统计基准日」（走查 D1）。 -->
+      <label class="check"><input v-model="includeRetired" type="checkbox" :disabled="busy" /> <span>含废线</span></label>
+      <!-- 名称只由这个原生 label 提供；分组不挂 aria-labelledby 避免读屏重念。 -->
       <label for="stats-date" class="date-control"><span>统计基准日</span>
-      <DateField id="stats-date" :value="onDate" :min="minDate" :max="maxDate" :disabled="busy"
-        :aria-invalid="calculation.kind === 'failed'" aria-describedby="stats-calc"
-        @change="changeDate" />
+        <DateField id="stats-date" :value="onDate" :min="minDate" :max="maxDate" :disabled="busy"
+          :aria-invalid="calculation.kind === 'failed'" aria-describedby="stats-calc"
+          @change="changeDate" />
       </label>
     </div>
 
-    <p id="stats-calc" ref="calc" class="calc" :class="calculation.kind" role="status" aria-live="polite" tabindex="-1">
-      {{ calculation.message }}
-      <!-- 徽标只是视觉强调；句子里已经说明「旧结果」，读屏再念一次徽标就成了重复。 -->
-      <span v-if="calculation.showsOldResult" class="old" aria-hidden="true">旧结果</span>
-    </p>
-    <button v-if="retryable" type="button" class="small" :disabled="busy" @click="emit('recalculate')">
-      {{ calculation.kind === 'failed' ? '重试统计' : '重新计算' }}
-    </button>
-
-    <!-- 合计整组作为一个可聚焦区域：内容本来就是一组不可分割的数字，做成一个 Tab 停留点
-         比让每个合计项各占一个停留点更省键盘路径；aria-describedby 指向的正是可见卡片，
-         聚焦时一次念出名称与内容，浏览模式下仍可逐项阅读。 -->
-    <div v-if="totals.length" class="totals" role="group" tabindex="0"
-      aria-label="统计合计" :aria-describedby="totalsDescribedBy">
-      <span v-for="(total, index) in totals" :id="`stats-total-${index}`" :key="total.id" class="total">
-        <span class="total__label">{{ total.label }}</span>
-        <span class="total__value">{{ total.completed }} / {{ total.denominator }} <small>{{ total.note }}</small></span>
-      </span>
-    </div>
-    <p v-if="dimension !== 'area'" class="subtitle">
+    <p v-if="dimension !== 'area'" class="subtitle dedup-note">
       各组按物理区间独立去重，共用区间可出现在多组，不能将分组合计当作全网合计。已乘坐车站只由乘车记录贡献（出发站与到达站各计一次），补录记录只贡献区间完乘。
     </p>
     <div v-if="rows.length > 0" class="table-scroll" role="region" tabindex="0"
       aria-label="已乘坐统计表（可用方向键横向滚动查看完整内容）">
       <table>
         <caption class="sr-only">按当前口径的已乘坐情况</caption>
-        <thead><tr><th scope="col">范围</th><th scope="col">已乘坐 / 总计</th>
-          <th v-if="dimension !== 'area'" scope="col">已乘坐车站 / 总计</th><th scope="col">说明</th></tr></thead>
+        <thead>
+          <tr>
+            <th scope="col">范围</th>
+            <th scope="col">已乘坐 / 总计</th>
+            <th v-if="dimension !== 'area'" scope="col">已乘坐车站 / 总计</th>
+            <th scope="col">说明</th>
+          </tr>
+        </thead>
         <tbody>
           <tr v-for="row in rows" :key="row.id" :class="{ subtotal: row.subtotal }">
-            <th scope="row" :style="{ paddingLeft: `${.4 + (row.level ?? 0) * 1.2}rem` }">{{ row.label }}</th>
-            <td>{{ row.completed }} / {{ row.denominator }}</td>
-            <td v-if="dimension !== 'area'">{{ row.stations ? `${formatStations(row.stations.completed)} / ${formatStations(row.stations.denominator)}` : '—' }}</td>
-            <td>{{ row.note || '—' }}</td>
+            <th scope="row" :style="{ paddingLeft: `${.75 + (row.level ?? 0) * 1.15}rem` }">
+              <span class="row-dot" :class="{ 'row-dot--retired': row.retired }" aria-hidden="true"></span>{{ row.label }}
+            </th>
+            <td class="metric-cell">
+              <span class="metric-text">{{ row.completed }} / {{ row.denominator }}</span>
+              <span v-if="parseRowPercent(row.completed, row.denominator) !== null" class="row-bar" aria-hidden="true">
+                <i :style="{ width: `${parseRowPercent(row.completed, row.denominator)}%` }" />
+              </span>
+            </td>
+            <td v-if="dimension !== 'area'" class="num-cell">{{ row.stations ? `${formatStations(row.stations.completed)} / ${formatStations(row.stations.denominator)}` : '—' }}</td>
+            <td class="note-cell">{{ row.note || '—' }}</td>
           </tr>
         </tbody>
       </table>
@@ -138,39 +222,120 @@ watch(() => props.calculation.kind, kind => {
 </template>
 
 <style scoped>
-.stats { display: grid; gap: .8rem; min-width: 0; }
+.stats { display: grid; gap: 1rem; min-width: 0; }
 h2 { margin: 0; }
-.subtitle { margin: 0; color: var(--ink-2); font-size: 0.9rem; }
-.controls {
-  display: grid; gap: .7rem 1rem; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); align-items: end; min-width: 0;
-  padding: .9rem 1rem; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-1);
+.subtitle { margin: 0; color: var(--ink-2); font-size: .88rem; }
+.dedup-note { font-size: .82rem; color: var(--ink-3); background: var(--surface-2); padding: .55rem .8rem; border-radius: var(--radius-1); }
+
+/* 顶部计算状态条：左侧消息 + 右侧清晰按钮，不再占一整行孤零零的灰按钮 */
+.calc-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem;
+  padding: .6rem .9rem; border-radius: var(--radius-1);
+  background: var(--brand-tint); border: 1px solid var(--brand-border);
 }
-.basis { border: 1px solid var(--line-strong); border-radius: var(--radius-1); display: flex; gap: .9rem; padding: .45rem .7rem; min-width: 0; background: var(--surface); }
-.basis legend { padding: 0 .25rem; font-size: .78rem; color: var(--ink-3); }
-.basis label, .check { display: inline-flex; align-items: center; gap: .35rem; min-height: 36px; font-size: .9rem; }
-.date-control { display: grid; gap: .25rem; font-size: .9rem; font-weight: 500; }
-label { font-size: 0.9rem; }
+.calc-bar--pending, .calc-bar--none { background: var(--info-soft); border-color: var(--info-border); }
+.calc-bar--failed, .calc-bar--stale { background: var(--warn-soft); border-color: var(--warn-border); }
+.calc { margin: 0; font-size: .88rem; color: var(--brand); font-weight: 500; }
+.calc.pending, .calc.running, .calc.none { color: var(--info-ink); }
+.calc.failed, .calc.stale { color: var(--warn-ink); }
+.old { margin-left: .4rem; padding: .08rem .4rem; background: var(--warn-ink); color: #fff; border-radius: 4px; font-size: .74rem; font-weight: 600; }
+
+/* 方案 B 风格圆环完成度英雄行 */
+.stats-rings {
+  display: grid; gap: .85rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.stats-rings.has-station-ring {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+}
+.totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: .85rem;
+  margin: 0; padding: 0;
+  border-radius: var(--radius-2);
+}
+.total, .ring-extra {
+  display: flex; align-items: center; gap: 1rem;
+  padding: 1rem 1.15rem;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-2);
+  box-shadow: var(--shadow-1);
+}
+.total__body { display: grid; gap: .18rem; min-width: 0; }
+.total__label { font-size: .82rem; font-weight: 600; color: var(--ink-2); }
+.total__value { font-size: 1.05rem; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.total__body small { display: block; font-size: .75rem; font-weight: 400; color: var(--ink-3); line-height: 1.4; }
+
+/* 筛选工具栏 */
+.controls {
+  display: grid; gap: .75rem 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr));
+  align-items: end; min-width: 0;
+  padding: .9rem 1rem; background: var(--surface-2);
+  border: 1px solid var(--line); border-radius: var(--radius-2);
+}
+.basis { margin: 0; border: 0; padding: 0; display: grid; gap: .3rem; min-width: 0; }
+.basis legend { padding: 0; font-size: .88rem; font-weight: 500; color: var(--ink); }
+.basis__pills {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
+  padding: 3px; min-height: 44px;
+  background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-1);
+}
+.basis__pill {
+  display: inline-flex; align-items: center; justify-content: center; gap: .35rem;
+  border-radius: 6px; padding: 0 .5rem; font-size: .88rem; font-weight: 500;
+  color: var(--ink-2); cursor: pointer; transition: background-color .15s ease, color .15s ease;
+}
+.basis__pill.active { background: var(--brand-soft); color: var(--brand); font-weight: 650; }
+.basis__pill input { margin: 0; min-height: auto; width: auto; }
+.check {
+  display: inline-flex; align-items: center; gap: .45rem;
+  min-height: 44px; padding: 0 .85rem; width: fit-content;
+  background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-1);
+  font-size: .88rem; font-weight: 500; color: var(--ink); cursor: pointer;
+}
+.check input { min-height: auto; width: 1rem; height: 1rem; margin: 0; }
+.date-control { display: grid; gap: .3rem; font-size: .88rem; font-weight: 500; color: var(--ink); min-width: 0; }
+.date-control :deep(input) { width: 100%; min-width: 0; min-height: 44px; padding: 0 .7rem; font-variant-numeric: tabular-nums; }
+label { font-size: .88rem; }
 input, select, button { min-height: 44px; font: inherit; }
-.basis input, .check input { min-height: auto; width: auto; }
-select, input[type='date'] { padding: 0 0.5rem; width: 100%; min-width: 0; border: 1px solid var(--line-strong); border-radius: var(--radius-1); background: var(--surface); }
-.calc { margin: 0; padding: .65rem .85rem; background: var(--info-soft); border-left: 3px solid #2f6f9f; border-radius: 0 var(--radius-1) var(--radius-1) 0; font-size: .9rem; color: var(--info-ink); }
-.calc.failed, .calc.stale { background: var(--warn-soft); border-left-color: #b07a1e; color: var(--warn-ink); }
-.old { margin-left: 0.4rem; padding: 0 0.35rem; background: var(--warn-ink); color: #fff; border-radius: 4px; font-size: 0.78rem; }
-.totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .6rem; margin: 0; padding: 0; }
-.total { display: grid; gap: .15rem; padding: .75rem .9rem; background: var(--brand-tint); border: 1px solid #cfe0d4; border-radius: var(--radius-1); }
-.total__label { font-size: .8rem; color: var(--ink-2); }
-.total__value { font-size: 1.15rem; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.total small { display: block; font-size: .75rem; font-weight: 400; color: var(--ink-3); }
-/* 390px 下统计表必然超宽：容器横向滚动并可用键盘聚焦滚动，不再挤破页面。 */
-.table-scroll { overflow-x: auto; max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius-1); }
-table { border-collapse: collapse; width: 100%; font-size: .9rem; }
-thead th { position: sticky; top: 0; z-index: 1; background: var(--surface-2); color: var(--ink-2); font-weight: 600; white-space: nowrap; }
-th, td { border-bottom: 1px solid var(--line); padding: .55rem .6rem; text-align: left; }
-tbody tr:nth-child(even) { background: #fbfcfa; }
+select, input[type='date'] { padding: 0 .65rem; width: 100%; min-width: 0; }
+
+/* 方案 A 清晰数据对比表 */
+.table-scroll { overflow-x: auto; max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius-2); background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: .88rem; }
+thead th {
+  position: sticky; top: 0; z-index: 1;
+  background: var(--surface-2); color: var(--ink-3); font-size: .78rem; font-weight: 650;
+  letter-spacing: .03em; white-space: nowrap;
+}
+th, td { border-bottom: 1px solid var(--line); padding: .68rem .8rem; text-align: left; }
+tbody tr:last-child th, tbody tr:last-child td { border-bottom: 0; }
 tbody tr:hover { background: var(--brand-tint); }
-td:nth-child(2), td:nth-child(3) { font-variant-numeric: tabular-nums; white-space: nowrap; }
-tbody tr.subtotal { background: var(--brand-soft); font-weight: 600; }
+tbody th { font-weight: 600; color: var(--ink); }
+.row-dot {
+  display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--brand); margin-right: .5rem; vertical-align: 1px;
+}
+.row-dot--retired { background: #94a3b8; }
+.metric-cell, .num-cell { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.metric-text { font-weight: 600; color: var(--ink); }
+.row-bar {
+  display: inline-block; width: 56px; height: 5px; margin-left: .65rem;
+  border-radius: 999px; background: #e6ece7; vertical-align: middle; overflow: hidden;
+}
+.row-bar i { display: block; height: 100%; border-radius: 999px; background: var(--brand); }
+.note-cell { color: var(--ink-3); font-size: .82rem; }
+tbody tr.subtotal { background: var(--brand-soft); }
+tbody tr.subtotal th, tbody tr.subtotal td { font-weight: 700; color: var(--brand); }
 tbody tr.subtotal:hover { background: var(--brand-soft); }
-.tag { margin-left: 0.3rem; font-size: 0.8rem; color: var(--danger); }
-.empty { margin: 0; padding: 1rem; background: var(--surface-2); border: 1px dashed var(--line-strong); border-radius: var(--radius-1); color: var(--ink-2); }
+.empty { margin: 0; padding: 1.2rem; text-align: center; background: var(--surface-2); border: 1px dashed var(--line-strong); border-radius: var(--radius-1); color: var(--ink-2); }
+
+@media (max-width: 900px) {
+  .stats-rings.has-station-ring { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .total, .ring-extra { padding: .85rem .95rem; gap: .75rem; }
+  .row-bar { display: none; }
+}
 </style>

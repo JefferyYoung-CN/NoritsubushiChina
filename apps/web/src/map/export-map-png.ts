@@ -220,5 +220,5 @@ export async function exportCompletionMapPng(input: ExportMapPngInput) {
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(value => value ? resolve(value) : reject(new Error('地图 PNG 图片生成失败，请重试。')), 'image/png');
   });
-  return Object.freeze({ blob, filename: `noritsubushi-map-${input.onDate}-${input.preset}.png`, ...metadata });
+  return Object.freeze({ blob, filename: `railrecochina-map-${input.onDate}-${input.preset}.png`, ...metadata });
 }

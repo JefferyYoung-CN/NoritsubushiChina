@@ -151,7 +151,7 @@ onBeforeUnmount(() => {
         @compositionstart="composing = true" @compositionend="composing = false; edit($event)" />
       <button v-if="clearable && (modelValue || (open && query))" type="button" class="clear" :disabled="disabled"
         :aria-label="`清空${label}`" @pointerdown.prevent @click="clear">×</button>
-      <span class="chevron" aria-hidden="true">⌄</span>
+      <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
     </div>
     <div v-if="open" class="popup" :class="{ above }">
       <ul :id="`${id}-listbox`" role="listbox" :aria-label="label" class="results" :style="{ maxHeight: menuHeight }">
@@ -189,10 +189,10 @@ input:disabled { background: #eef1ec; color: var(--ink-3); cursor: not-allowed; 
   border: 0; padding: 0; color: var(--ink-2); background: transparent; font: inherit; font-size: 1.15rem; border-radius: var(--radius-1);
 }
 .clear:hover:not(:disabled) { background: var(--brand-soft); color: var(--brand); }
-.chevron { position: absolute; right: .75rem; top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--ink-3); }
+.chevron { position: absolute; right: .7rem; top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--ink-2); }
 .popup {
   position: absolute; top: 100%; left: 0; right: 0; z-index: 30; margin-top: .3rem;
-  border: 1px solid var(--line-strong); border-radius: var(--radius-1); background: var(--surface);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-2); background: var(--surface);
   box-shadow: var(--shadow-2); overflow: hidden;
 }
 .popup.above { top: auto; bottom: 100%; margin-top: 0; margin-bottom: .3rem; }
