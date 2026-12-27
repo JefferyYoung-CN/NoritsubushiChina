@@ -1,6 +1,6 @@
 /**
  * DateField 是原生 date 输入的受控包装：只有完整合法且在 [min, max] 内的值才提交，
- * 输入过程中的中间值只留在本地草稿，失焦时恢复最后一次已提交值。
+ * 键盘输入过程中的中间值只留在本地草稿，回车或失焦时提交最终日期。
  */
 import { afterEach, describe, expect, test } from 'vitest';
 import { mount } from '@vue/test-utils';
@@ -61,6 +61,70 @@ describe('DateField', () => {
     const wrapper = render();
     await input(wrapper).setValue('2024-05-01');
     expect(wrapper.emitted('change')).toEqual([['2024-05-01']]);
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true, bubbles: true });
+    input(wrapper).element.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(false);
+    expect(wrapper.emitted('change')).toEqual([['2024-05-01']]);
+  });
+
+  test('键盘连续修改年月日不提前提交，回车提交最终值且随后失焦不重复提交', async () => {
+    const wrapper = render();
+    const field = input(wrapper);
+    for (const [key, value] of [['3', '2023-06-01'], ['0', '2023-05-01'], ['ArrowDown', '2023-05-16']]) {
+      await field.trigger('keydown', { key });
+      await field.setValue(value);
+      expect(wrapper.emitted('change')).toBeUndefined();
+      expect((field.element as HTMLInputElement).value).toBe(value);
+    }
+    await field.trigger('keydown', { key: 'Enter' });
+    expect(wrapper.emitted('change')).toEqual([['2023-05-16']]);
+    await field.trigger('blur');
+    expect(wrapper.emitted('change')).toEqual([['2023-05-16']]);
+  });
+
+  test('键入年份后用鼠标切换到月份，仍能回车确认未提交的日期', async () => {
+    const wrapper = render();
+    const field = input(wrapper);
+    await field.trigger('keydown', { key: '3' });
+    await field.setValue('2023-06-01');
+    await field.trigger('pointerdown');
+    expect(wrapper.emitted('change')).toBeUndefined();
+    await field.trigger('keydown', { key: 'Enter' });
+    expect(wrapper.emitted('change')).toEqual([['2023-06-01']]);
+  });
+
+  test('离开日期控件提交键盘草稿，同值不重复提交', async () => {
+    const wrapper = render();
+    const field = input(wrapper);
+    await field.trigger('keydown', { key: '1' });
+    await field.setValue('2023-05-16');
+    await field.trigger('keydown', { key: 'Tab' });
+    expect(wrapper.emitted('change')).toBeUndefined();
+    await field.trigger('blur');
+    expect(wrapper.emitted('change')).toEqual([['2023-05-16']]);
+    await field.trigger('change');
+    await field.trigger('blur');
+    expect(wrapper.emitted('change')).toEqual([['2023-05-16']]);
+  });
+
+  test('键盘编辑后点日历选择仍立即提交，未完成草稿结束后真正恢复输入框', async () => {
+    const wrapper = render();
+    const field = input(wrapper);
+    await field.trigger('keydown', { key: 'Backspace' });
+    await field.setValue('');
+    await field.trigger('pointerdown');
+    await field.setValue('2023-05-16');
+    expect(wrapper.emitted('change')).toEqual([['2023-05-16']]);
+    await field.trigger('keydown', { key: 'Delete' });
+    await field.setValue('');
+    await field.trigger('blur');
+    expect((field.element as HTMLInputElement).value).toBe('2023-05-16');
+    expect(wrapper.emitted('change')).toEqual([['2023-05-16']]);
+    await field.trigger('keydown', { key: '2' });
+    await field.setValue('2022-05-16');
+    await field.trigger('keydown', { key: 'ArrowDown', altKey: true });
+    await field.setValue('2022-05-20');
+    expect(wrapper.emitted('change')).toEqual([['2023-05-16'], ['2022-05-20']]);
   });
 
   test('格式合法但越界或格式不完整都不 emit', async () => {
@@ -88,8 +152,11 @@ describe('DateField', () => {
 
   test('外部值变化（换页/换快照）把输入框同步到权威值', async () => {
     const wrapper = render();
+    await input(wrapper).trigger('keydown', { key: '2' });
     await input(wrapper).setValue('0002');
     await wrapper.setProps({ value: '2020-01-01' });
     expect((input(wrapper).element as HTMLInputElement).value).toBe('2020-01-01');
+    await input(wrapper).setValue('2020-05-01');
+    expect(wrapper.emitted('change')).toEqual([['2020-05-01']]);
   });
 });

@@ -97,6 +97,5 @@ input { width: 100%; min-width: 0; min-height: 44px; padding: .45rem .55rem; fon
 p { margin: 0; font-size: .85rem; color: var(--ink-2); overflow-wrap: anywhere; }
 button { justify-self: start; min-height: 44px; padding: .4rem .7rem; font: inherit; color: var(--accent-ink, var(--ink)); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-1); cursor: pointer; }
 button:disabled { cursor: default; opacity: .6; }
-button:focus-visible, input:focus-visible { outline: 2px solid var(--accent, #226e8f); outline-offset: 2px; }
 .load-error { display: grid; gap: .6rem; }
 </style>

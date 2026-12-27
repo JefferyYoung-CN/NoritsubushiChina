@@ -169,6 +169,43 @@ afterEach(() => {
 });
 
 describe('重算不重叠：两个日期的计算交错完成', () => {
+  test('键盘连续编辑年月日保留焦点，按回车后才按最终日期重算一次，失焦不重复', async () => {
+    const wrapper = render();
+    await flushPromises();
+    const field = wrapper.get<HTMLInputElement>('#advanced-page-date');
+    field.element.focus();
+    cfg.select.mockClear();
+    gateCalculations();
+
+    for (const [key, date] of [['4', '2024-10-30'], ['6', '2024-06-30'], ['1', '2024-06-11']]) {
+      await field.trigger('keydown', { key });
+      field.element.value = date!;
+      await field.trigger('input');
+      await field.trigger('change');
+      await field.trigger('keyup', { key });
+      await flushPromises();
+      expect(field.element.value).toBe(date);
+      expect(field.element.disabled).toBe(false);
+      expect(document.activeElement).toBe(field.element);
+      expect(cfg.select).not.toHaveBeenCalled();
+      expect(cfg.calculate).not.toHaveBeenCalled();
+    }
+
+    await field.trigger('keydown', { key: 'Enter' });
+    await field.trigger('keyup', { key: 'Enter' });
+    await flushPromises();
+    expect(cfg.select).toHaveBeenCalledExactlyOnceWith('2024-06-11');
+    expect(cfg.calculate).toHaveBeenCalledTimes(1);
+    expect(cfg.calculate.mock.calls[0]?.[1]).toBe('2024-06-11');
+    releaseCalculation();
+    await flushPromises();
+    field.element.focus();
+    field.element.blur();
+    await flushPromises();
+    expect(cfg.select).toHaveBeenCalledTimes(1);
+    expect(cfg.calculate).toHaveBeenCalledTimes(1);
+  });
+
   test('先完成的既不解除全页忙碌，也不播报「统计已更新」；后一个算完才收尾', async () => {
     const wrapper = render();
     await flushPromises();

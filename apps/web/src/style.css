@@ -18,6 +18,7 @@
   --line: #e2e7e2;
   --line-strong: #c6d0c8;
   --accent: #b45c21;
+  --focus-ring: 3px solid var(--accent);
   --danger: #991b1b;
   --danger-soft: #fef2f2;
   --danger-border: #f0c2c2;
@@ -99,7 +100,10 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--brand); }
 input:disabled, select:disabled, textarea:disabled { color: var(--ink-3); background: #eef1ec; cursor: not-allowed; }
 
 /* 焦点环统一走暖橙，避免与品牌绿、线路色混淆；对比度 ≥ 3:1。 */
-:focus-visible, [tabindex="-1"]:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
+/* 输入框的原生 :focus-visible 也会响应鼠标，指针操作只保留原有绿色编辑提示。 */
+:root[data-focus-input="pointer"] { --focus-ring: none; }
+/* 日期控件内部的日历按钮聚焦时，仅宿主的 :focus-within 能反映键盘位置。 */
+:focus-visible, input[type="date"]:focus-within { outline: var(--focus-ring); outline-offset: 2px; }
 .skip-link { position: fixed; top: -5rem; left: 1rem; z-index: 40; background: var(--surface); padding: .7rem 1rem; border-radius: var(--radius-1); box-shadow: var(--shadow-2); }
 .skip-link:focus { top: .5rem; }
 

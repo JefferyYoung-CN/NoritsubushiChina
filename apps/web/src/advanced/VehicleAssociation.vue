@@ -34,5 +34,4 @@ const choice = computed(() => props.vehicleRef.matchStatus === 'matched' && prop
 p { margin: 0; font-size: .85rem; color: var(--ink-2); overflow-wrap: anywhere; }
 strong { color: var(--ink); }
 button { justify-self: start; min-height: 44px; padding: .4rem .7rem; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-1); }
-button:focus-visible { outline: 2px solid var(--accent, #226e8f); outline-offset: 2px; }
 </style>

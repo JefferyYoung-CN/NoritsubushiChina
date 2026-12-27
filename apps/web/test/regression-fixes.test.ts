@@ -10,8 +10,44 @@ import BackupPanel from '../src/backup/BackupPanel.vue';
 import PendingList from '../src/advanced/PendingList.vue';
 import App from '../src/App.vue';
 import { fixtureNetwork } from './integration/fixtures';
+import { trackFocusInput } from '../src/focus-input';
 
 const source = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
+
+describe('keyboard focus indication', () => {
+  test('pointer focus stays quiet while typing, navigation restores keyboard indication, and cleanup removes listeners', () => {
+    const input = document.createElement('input');
+    document.body.append(input);
+    const stop = trackFocusInput(document);
+    const mode = () => document.documentElement.getAttribute('data-focus-input');
+    try {
+      input.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      input.focus();
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }));
+      expect(document.activeElement).toBe(input);
+      expect(mode()).toBe('pointer');
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true }));
+      expect(mode()).toBeNull();
+      input.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      expect(mode()).toBeNull();
+      for (const type of ['checkbox', 'radio']) {
+        input.type = type;
+        input.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+        expect(mode()).toBeNull();
+      }
+    } finally {
+      stop();
+      input.remove();
+    }
+    document.dispatchEvent(new Event('pointerdown'));
+    expect(mode()).toBeNull();
+  });
+});
 
 describe('storage error mapping', () => {
   test('quota exhaustion becomes a Chinese E_STORAGE message, raw English never leaks', () => {
