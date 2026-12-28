@@ -146,6 +146,24 @@ export function dateBounds(window: CoverageWindow | null, onDate: string): DateB
   return { min, max, onDate: current, atMin: current === min, atMax: current === max };
 }
 
+/** 上海日历的明天；在 UTC 日历上加一天，避免浏览器本地时区影响。 */
+export function shanghaiTomorrow(now: Date = new Date()): string {
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(now);
+  const tomorrow = new Date(`${today}T00:00:00Z`);
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  return tomorrow.toISOString().slice(0, 10);
+}
+
+/** 乘车录入同时受快照覆盖上界和上海明天限制，浏览日期不使用此上界。 */
+export function rideDateLimit(max: string, now: Date = new Date()): string {
+  const tomorrow = shanghaiTomorrow(now);
+  return max < tomorrow ? max : tomorrow;
+}
+
+export function rideDateError(date: string, max: string): string {
+  return date > max ? `乘车日期不能晚于 ${max}（上海时间最晚可选明天），记录未保存。` : '';
+}
+
 /** 浏览器本地时区的「今天」，格式 YYYY-MM-DD；不用 toISOString，避免 UTC 偏移把日期算成前一天。 */
 export function localToday(now: Date = new Date()): string {
   const pad = (value: number): string => `${value}`.padStart(2, '0');

@@ -7,7 +7,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   EARLIEST_DATE, VIEWS, clampDate, clampToWindow, coverageWindow, dateBounds, defaultDate,
-  envelopeNotice, isActiveView, localToday, shiftDate, stepView, viewAvailability, viewLabel,
+  envelopeNotice, isActiveView, localToday, rideDateError, rideDateLimit, shanghaiTomorrow, shiftDate, stepView, viewAvailability, viewLabel,
 } from '../../src/integration/app-state';
 
 const K = { knowledgeThrough: '2030-12-31' };
@@ -77,6 +77,27 @@ describe('viewAvailability', () => {
 });
 
 describe('日期边界', () => {
+  test.each([
+    ['2026-06-30T04:00:00Z', '2026-07-01'],
+    ['2026-12-31T04:00:00Z', '2027-01-01'],
+    ['2024-02-28T04:00:00Z', '2024-02-29'],
+    ['2026-12-30T15:59:59Z', '2026-12-31'],
+    ['2026-12-30T16:00:00Z', '2027-01-01'],
+  ])('上海明天按日历跨月、跨年、闰日和时区边界计算 %s', (now, expected) => {
+    expect(shanghaiTomorrow(new Date(now))).toBe(expected);
+  });
+
+  test('乘车日期上界取覆盖截止日与上海明天较早者，历史模拟数据保持原上界', () => {
+    const now = new Date('2026-12-28T04:00:00Z');
+    const max = rideDateLimit('2030-12-31', now);
+    expect(max).toBe('2026-12-29');
+    expect(rideDateError('2026-12-29', max)).toBe('');
+    expect(rideDateError('2026-12-30', max)).toContain('乘车日期不能晚于 2026-12-29');
+    expect(rideDateLimit('2026-12-29', now)).toBe('2026-12-29');
+    expect(rideDateLimit('2025-06-01', now)).toBe('2025-06-01');
+    expect(dateBounds({ min: EARLIEST_DATE, max: '2030-12-31' }, '2030-12-31').max).toBe('2030-12-31');
+  });
+
   test('clampDate 夹到 1997-01-01 与知识截止日，非法格式落到截止日', () => {
     expect(clampDate('1996-12-31', K)).toBe(EARLIEST_DATE);
     expect(clampDate('2031-01-01', K)).toBe('2030-12-31');

@@ -96,7 +96,7 @@ describe('多条记录的删除按钮可区分（C 组）', () => {
     const deletes = wrapper.findAll('button').filter(button => button.text() === '删除');
     expect(deletes).toHaveLength(2);
     const names = deletes.map(button => button.attributes('aria-label'));
-    expect(names).toEqual(['删除 站A → 站B 2026-10-30 的记录', '删除 站C → 站D 2026-10-31 的记录']);
+    expect(names).toEqual(['删除 站C → 站D 2026-10-31 的记录', '删除 站A → 站B 2026-10-30 的记录']);
     expect(new Set(names).size).toBe(2);
     // 可访问名包含可见文字，读屏名称与视觉标签不冲突。
     for (const name of names) expect(name).toContain('删除');

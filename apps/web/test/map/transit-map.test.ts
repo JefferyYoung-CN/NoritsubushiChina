@@ -8,6 +8,173 @@ type MapProps = InstanceType<typeof TransitMap>['$props'];
 
 const mountMap = (props: Partial<MapProps> = {}) => mount(TransitMap, { props: { network: twoStationNetwork(), ...props } });
 
+function pointerMap(toLocal = (x: number, y: number) => ({ x, y })) {
+  const wrapper = mountMap();
+  const svg = wrapper.get('svg.transit-map__canvas').element as SVGSVGElement;
+  svg.getScreenCTM = (() => ({ inverse: () => ({}) })) as unknown as SVGSVGElement['getScreenCTM'];
+  svg.createSVGPoint = (() => {
+    const point = { x: 0, y: 0, matrixTransform: () => toLocal(point.x, point.y) };
+    return point;
+  }) as unknown as SVGSVGElement['createSVGPoint'];
+  const captured = new Set<number>();
+  svg.setPointerCapture = id => { captured.add(id); };
+  svg.hasPointerCapture = id => captured.has(id);
+  svg.releasePointerCapture = id => { captured.delete(id); };
+  const pointer = async (type: string, id: number, x: number, y: number, target: Element = svg) => {
+    const event = new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y });
+    Object.defineProperty(event, 'pointerId', { value: id });
+    target.dispatchEvent(event);
+    await wrapper.vm.$nextTick();
+  };
+  const transform = () => (wrapper.get('.transit-map__viewport').attributes('transform')!
+    .match(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi) ?? []).map(Number);
+  const pinch = async () => {
+    await pointer('pointerdown', 1, 100, 100);
+    await pointer('pointerdown', 2, 200, 100);
+    await pointer('pointermove', 1, 50, 100);
+    await pointer('pointermove', 2, 250, 100);
+  };
+  const click = async () => {
+    wrapper.get('.map-station').element.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    await wrapper.vm.$nextTick();
+  };
+  return { wrapper, pointer, transform, pinch, click };
+}
+
+describe('双指地图手势', () => {
+  it('双指拉开放大并保持两指中点对应的地图位置', async () => {
+    const map = pointerMap();
+    await map.pinch();
+    const [x, y, scale] = map.transform();
+    expect(scale).toBeCloseTo(2);
+    expect(x + 150 * scale).toBeCloseTo(150);
+    expect(y + 100 * scale).toBeCloseTo(100);
+  });
+
+  it('双指捏合缩小并遵守原有缩放上下界', async () => {
+    const map = pointerMap();
+    await map.pinch();
+    await map.pointer('pointermove', 1, 100, 100);
+    await map.pointer('pointermove', 2, 200, 100);
+    expect(map.transform()[2]).toBeCloseTo(1);
+    await map.pointer('pointermove', 1, 145, 100);
+    expect(map.transform()[2]).toBe(1);
+    await map.pointer('pointermove', 2, 10000, 100);
+    expect(map.transform()[2]).toBe(12);
+  });
+
+  it('将中点从屏幕坐标转换到 SVG viewBox 后再锚定缩放', async () => {
+    const map = pointerMap((x, y) => ({ x: (x - 20) * 2, y: (y - 30) * 2 }));
+    await map.pinch();
+    const [x, y, scale] = map.transform();
+    expect(scale).toBeCloseTo(2);
+    expect(x + 260 * scale).toBeCloseTo(260);
+    expect(y + 140 * scale).toBeCloseTo(140);
+  });
+
+  it('双指中点移动会同时平移地图', async () => {
+    const map = pointerMap();
+    await map.pointer('pointerdown', 1, 100, 100);
+    await map.pointer('pointerdown', 2, 200, 100);
+    await map.pointer('pointermove', 2, 220, 130);
+    const [tx, ty, zoom] = map.transform();
+    expect(tx + 150 * zoom).toBeCloseTo(160);
+    expect(ty + 100 * zoom).toBeCloseTo(115);
+    await map.pointer('pointermove', 1, 120, 130);
+    const [x, y, scale] = map.transform();
+    expect(scale).toBeCloseTo(1);
+    expect(x).toBeCloseTo(20);
+    expect(y).toBeCloseTo(30);
+  });
+
+  it('双指结束后两次指针点击都不会误选站点，后续正常点击可选', async () => {
+    const map = pointerMap();
+    await map.pinch();
+    await map.pointer('pointerup', 2, 250, 100);
+    await map.click();
+    await map.pointer('pointerup', 1, 50, 100);
+    await map.click();
+    expect(map.wrapper.emitted('select')).toBeUndefined();
+    await map.pointer('pointerdown', 3, 100, 100);
+    await map.pointer('pointermove', 3, 104, 100);
+    await map.pointer('pointerup', 3, 104, 100);
+    await map.click();
+    expect(map.wrapper.emitted('select')).toEqual([['s1']]);
+  });
+
+  it.each(['pointerup', 'pointercancel', 'lostpointercapture'])('%s 后剩余一指原地不跳变，再移动可继续拖拽', async type => {
+    const map = pointerMap();
+    await map.pinch();
+    const before = map.transform();
+    await map.pointer(type, 1, 50, 100);
+    await map.pointer('pointermove', 1, 0, 0);
+    expect(map.transform()).toEqual(before);
+    await map.pointer('pointermove', 2, 250, 100);
+    expect(map.transform()).toEqual(before);
+    await map.pointer('pointermove', 2, 260, 110);
+    expect(map.transform()[0]).toBeCloseTo(before[0] + 10);
+    expect(map.transform()[1]).toBeCloseTo(before[1] + 10);
+    expect(map.transform()[2]).toBeCloseTo(before[2]);
+    await map.pointer(type, 2, 260, 110);
+    const ended = map.transform();
+    await map.pointer('pointermove', 2, 300, 150);
+    expect(map.transform()).toEqual(ended);
+  });
+
+  it('子元素交出隐式捕获时不丢失双指，单指仍保留 5px 点击阈值', async () => {
+    const map = pointerMap();
+    const hit = map.wrapper.get('.map-station__hit').element;
+    await map.pointer('pointerdown', 1, 100, 100, hit);
+    await map.pointer('pointermove', 1, 104, 100);
+    expect(map.transform()).toEqual([0, 0, 1]);
+    await map.pointer('pointermove', 1, 105, 100);
+    expect(map.transform()).toEqual([5, 0, 1]);
+    await map.pointer('pointerdown', 2, 205, 100, hit);
+    await map.pointer('lostpointercapture', 1, 105, 100, hit);
+    await map.pointer('lostpointercapture', 2, 205, 100, hit);
+    await map.pointer('pointermove', 2, 305, 100);
+    expect(map.transform()[2]).toBeCloseTo(2);
+  });
+});
+
+describe('相连区间的虚线', () => {
+  // 90px 画布扣除两端各 24px 留白，九段分别长 3–7px，模拟整网视图下的高明线。
+  const stations = [0, 3, 8, 12, 19, 22, 28, 32, 37, 42].map((longitude, i) =>
+    ({ id: `s${i}`, longitude, latitude: 10 }));
+  const sections = stations.slice(1).map((to, i) => ({
+    id: `r${i}`, lineId: 'tram', fromStationId: stations[i].id, toStationId: to.id, status: 'retired' as const,
+    coordinates: [[stations[i].longitude, 10], [to.longitude, 10]] as const,
+  }));
+  const props = { stations, width: 90, includeRetired: true, showStations: false };
+
+  it('乱序短区间只起笔一次，保留每段身份、线型和原区间数', () => {
+    const wrapper = mountMap({ ...props, sections: [7, 2, 4, 6, 0, 1, 3, 5, 8].map(i => sections[i]) });
+    for (const { id } of sections) {
+      const path = wrapper.get(`path[data-section-id="${id}"]`);
+      expect(path.attributes('stroke-linecap')).toBe('butt');
+      expect(path.attributes('stroke-dasharray')).toBe('4 4');
+    }
+    const paths = wrapper.findAll('.transit-map__section:not([display="none"])');
+    expect(paths).toHaveLength(1);
+    const d = paths[0].attributes('d')!;
+    expect(d.match(/M/g)).toHaveLength(1);
+    const xs = [...d.matchAll(/[ML] ([\d.]+)/g)].map(match => Math.round(Number(match[1])));
+    if (xs[0] > xs.at(-1)!) xs.reverse();
+    expect(xs).toEqual(stations.map(station => 24 + station.longitude));
+    expect(wrapper.get('desc').text()).toContain('9 个区间');
+  });
+
+  it('跨线路、完成样式变化、端点不相接时分别起笔，实线仍用圆头', () => {
+    const wrapper = mountMap({ ...props, sections: [
+      { ...sections[0], lineId: 'other', completion: 'uncompleted' }, { ...sections[1], completion: 'uncompleted' },
+      { ...sections[2], completion: 'completed' }, { ...sections[4], completion: 'completed' },
+      { ...sections[5], status: 'operated' },
+    ] });
+    expect(wrapper.findAll('.transit-map__section:not([display="none"])')).toHaveLength(5);
+    expect(wrapper.get('[data-section-id="r5"]').attributes('stroke-linecap')).toBe('round');
+  });
+});
+
 describe('可访问性与语义结构', () => {
   it('svg 带 role=img 与 title/desc，并互相通过 aria-labelledby 关联', () => {
     const wrapper = mountMap();

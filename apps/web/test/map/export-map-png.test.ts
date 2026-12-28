@@ -5,8 +5,9 @@ import { makeNetwork, makeStation } from './fixtures';
 
 function mockContext() {
   const texts: { value: string; x: number; y: number; color: unknown }[] = [];
-  const paths: number[][][] = [];
+  const strokes: { points: number[][]; cap: string; dash: number[]; color: unknown }[] = [];
   let path: number[][] = [];
+  let dash: number[] = [];
   const ctx: PosterContext = {
     fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1, font: '',
     textAlign: 'left', textBaseline: 'alphabetic', lineCap: 'butt', lineJoin: 'miter',
@@ -14,12 +15,14 @@ function mockContext() {
     beginPath: vi.fn(() => { path = []; }),
     moveTo: vi.fn((x, y) => { path.push([x, y]); }),
     lineTo: vi.fn((x, y) => { path.push([x, y]); }),
-    stroke: vi.fn(() => { paths.push([...path]); }), fill: vi.fn(), arc: vi.fn(),
-    roundRect: vi.fn(), fillRect: vi.fn(), setLineDash: vi.fn(), strokeText: vi.fn(),
+    stroke: vi.fn(() => {
+      strokes.push({ points: [...path], cap: ctx.lineCap, dash: [...dash], color: ctx.strokeStyle });
+    }), fill: vi.fn(), arc: vi.fn(),
+    roundRect: vi.fn(), fillRect: vi.fn(), setLineDash: vi.fn(value => { dash = [...value]; }), strokeText: vi.fn(),
     fillText: vi.fn((value, x, y) => { texts.push({ value, x, y, color: ctx.fillStyle }); }),
     measureText: value => ({ width: value.length * 12 } as TextMetrics),
   };
-  return { ctx, texts, paths, content: () => texts.map(row => row.value).join('\n') };
+  return { ctx, texts, strokes, content: () => texts.map(row => row.value).join('\n') };
 }
 
 function input(overrides: Partial<ExportMapPngInput> = {}): ExportMapPngInput {
@@ -44,7 +47,45 @@ function input(overrides: Partial<ExportMapPngInput> = {}): ExportMapPngInput {
 
 afterEach(() => vi.restoreAllMocks());
 
+function shortRetiredChain(): ExportMapPngInput {
+  const stations = Array.from({ length: 10 }, (_, index) => ({ id: `short-${index}`, latitude: 10,
+    longitude: 20 + index * 0.0007 }));
+  return input({ includeRetired: true, sectionGeometry: null,
+    stations: [...stations, { id: 'frame', latitude: 10, longitude: 20.2 }],
+    sections: stations.slice(1).map((station, index) => ({ id: `short-section-${index}`, lineId: 'retired-line',
+      fromStationId: stations[index].id, toStationId: station.id, status: 'retired', lineColor: '#654321' })),
+  });
+}
+
 describe('Canvas completion map poster', () => {
+  it('draws nine short retired sections with one continuous butt-capped dash pattern', () => {
+    const mock = mockContext();
+    const result = drawCompletionMapPoster(mock.ctx, shortRetiredChain());
+    const tracks = mock.strokes.filter(stroke => stroke.color === '#654321');
+    expect(tracks).toHaveLength(1);
+    expect(tracks[0].cap).toBe('butt');
+    expect(tracks[0].dash).toEqual([4, 4]);
+    expect(tracks[0].points).toHaveLength(10);
+    for (let index = 1; index < tracks[0].points.length; index++) {
+      const [x, y] = tracks[0].points[index], [px, py] = tracks[0].points[index - 1];
+      expect(Math.hypot(x - px, y - py)).toBeGreaterThanOrEqual(3);
+      expect(Math.hypot(x - px, y - py)).toBeLessThanOrEqual(7);
+    }
+    expect(result.totalSections).toBe(9);
+  });
+
+  it('keeps connected retired chains separate across line and completion-style changes', () => {
+    const data = shortRetiredChain(), mock = mockContext();
+    drawCompletionMapPoster(mock.ctx, { ...data, sections: data.sections.map((section, index) => ({
+      ...section, lineId: index < 3 ? 'first-line' : 'second-line',
+      completion: index < 6 ? 'neutral' : 'uncompleted',
+    })) });
+    const tracks = mock.strokes.filter(stroke => stroke.dash.length && stroke.points.length > 2);
+    expect(tracks).toHaveLength(3);
+    expect(tracks.map(stroke => stroke.points.length)).toEqual([4, 4, 4]);
+    expect(tracks.every(stroke => stroke.cap === 'butt')).toBe(true);
+  });
+
   it.each([['standard', 1600, 1200], ['hd', 2400, 1800], ['portrait', 1440, 1920]] as const)(
     'draws %s at the requested resolution', (preset, width, height) => {
       const mock = mockContext();
@@ -87,9 +128,10 @@ describe('Canvas completion map poster', () => {
   it('strokes all four projected track points in one path and omits stations by default', () => {
     const mock = mockContext();
     drawCompletionMapPoster(mock.ctx, input());
-    const track = mock.paths.find(path => path.length === 4);
-    expect(track).toHaveLength(4);
-    expect(new Set(track?.map(point => point.join(','))).size).toBe(4);
+    const track = mock.strokes.find(stroke => stroke.points.length === 4);
+    expect(track?.points).toHaveLength(4);
+    expect(track?.cap).toBe('round');
+    expect(new Set(track?.points.map(point => point.join(','))).size).toBe(4);
     expect(mock.ctx.lineTo).toHaveBeenCalledTimes(5); // 三段轨道折线及两条线路图例。
     expect(mock.ctx.translate).toHaveBeenCalledWith(44, 252);
     expect(mock.ctx.arc).not.toHaveBeenCalled();

@@ -2,10 +2,10 @@
 import { computed, ref, useId, watch } from 'vue';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 import MapLegend from './MapLegend.vue';
+import { buildSectionPaths } from './dashed-runs';
 import { buildMapScene, type SceneSection, type SceneStation } from './scene';
 import type { PlacedLabel } from './label-placement';
 import {
-  sectionVisual,
   VISITED_STATION_FILL,
   UNVISITED_STATION_FILL,
   STATION_FILL,
@@ -14,6 +14,7 @@ import {
 } from './styles';
 import type { MapSectionInput, MapStationInput } from './types';
 import type { ProjectionKind } from './projection';
+import { useMapGestures } from './useMapGestures';
 
 /**
  * 只读线路示意图（自绘 SVG，无底图、无第三方地图库）。
@@ -128,7 +129,7 @@ const isOsm = computed(() => !props.sourceKind || !isSimulated.value || /OpenStr
 const geometrySource = computed(() => isOsm.value
   ? (isSimulated.value ? 'OpenStreetMap 轨道几何（历史重建模拟数据）' : 'OpenStreetMap 轨道几何')
   : '模拟示意几何（非真实 OSM 轨道）');
-function visual(section: SceneSection) { return sectionVisual(section, geometry.value.trackCount); }
+const sectionPaths = computed(() => buildSectionPaths(view.value.sections, geometry.value.trackCount));
 function zoom(factor: number, x = props.width / 2, y = props.height / 2): void {
   if (![factor, x, y, scale.value, tx.value, ty.value].every(Number.isFinite) || factor <= 0 || scale.value <= 0) return;
   const next = Math.min(12, Math.max(1, scale.value * factor));
@@ -148,7 +149,7 @@ function stationRadius(station: SceneStation): number {
     : station.completion === 'unvisited' ? (active ? 5 : 3.2) : (active ? 5.5 : 4)) * compensation.value;
 }
 // 将浏览器屏幕坐标换算到 SVG viewBox 逻辑坐标系，供缩放与拖拽共享。
-function localPoint(event: MouseEvent) {
+function localPoint(event: Pick<MouseEvent, 'clientX' | 'clientY' | 'currentTarget'>) {
   const svg = event.currentTarget as SVGSVGElement;
   const matrix = svg.getScreenCTM();
   if (!matrix) return { x: props.width / 2, y: props.height / 2 };
@@ -162,39 +163,14 @@ function wheel(event: WheelEvent): void {
   const point = localPoint(event);
   zoom(Math.exp(-event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? props.height : 1) * 0.002), point.x, point.y);
 }
-let drag: { id: number; x: number; y: number; tx: number; ty: number; clientX: number; clientY: number } | null = null;
-let suppressClick = false;
-const dragging = ref(false);
-function pointerDown(event: PointerEvent): void {
-  if (event.button !== 0 || drag) return;
-  suppressClick = false;
-  const point = localPoint(event);
-  drag = { id: event.pointerId, x: point.x, y: point.y, tx: tx.value, ty: ty.value, clientX: event.clientX, clientY: event.clientY };
-}
-function pointerMove(event: PointerEvent): void {
-  if (!drag || event.pointerId !== drag.id) return;
-  const distance = Math.hypot(event.clientX - drag.clientX, event.clientY - drag.clientY);
-  if (!Number.isFinite(distance) || (!suppressClick && distance < 5)) return;
-  const point = localPoint(event);
-  const nextX = drag.tx + point.x - drag.x, nextY = drag.ty + point.y - drag.y;
-  if (![nextX, nextY].every(Number.isFinite)) return;
-  suppressClick = true;
-  dragging.value = true;
-  (event.currentTarget as SVGSVGElement).setPointerCapture(event.pointerId);
-  tx.value = nextX;
-  ty.value = nextY;
-}
-function pointerEnd(event: PointerEvent): void {
-  if (drag?.id !== event.pointerId) return;
-  const svg = event.currentTarget as SVGSVGElement;
-  if (svg.hasPointerCapture(event.pointerId)) svg.releasePointerCapture(event.pointerId);
-  drag = null;
-  dragging.value = false;
-}
-function guardClick(event: MouseEvent): void {
-  if (suppressClick && event.detail !== 0) { event.stopPropagation(); event.preventDefault(); }
-  suppressClick = false;
-}
+const { dragging, pointerDown, pointerMove, pointerEnd, pointerLeave, guardClick } = useMapGestures({
+  localPoint, zoom,
+  pan(x, y) {
+    if (![x, y, tx.value + x, ty.value + y].every(Number.isFinite)) return;
+    tx.value += x;
+    ty.value += y;
+  },
+});
 const viewBox = computed(() => `0 0 ${props.width} ${props.height}`);
 
 const sceneDescription = computed(() => {
@@ -247,7 +223,7 @@ function select(stationId: string): void {
           @pointerup="pointerEnd"
           @pointercancel="pointerEnd"
           @lostpointercapture="pointerEnd"
-          @pointerleave="!suppressClick && pointerEnd($event)"
+          @pointerleave="pointerLeave"
           @click.capture="guardClick"
         >
           <title :id="`${uid}-title`">{{ title }}</title>
@@ -256,18 +232,20 @@ function select(stationId: string): void {
           <g class="transit-map__viewport" :transform="viewportTransform">
           <g class="transit-map__sections" aria-hidden="true">
             <path
-              v-for="section in view.sections"
+              v-for="{ section, visual, points, hidden } in sectionPaths"
               :key="section.id"
               class="transit-map__section"
               :data-section-id="section.id"
               :data-status="section.status"
               :data-geometry="section.geometryState"
-              :d="section.points.map((point, index) => `${index ? 'L' : 'M'} ${point.x} ${point.y}`).join(' ')"
-              :stroke="visual(section).stroke"
-              :stroke-width="visual(section).width * compensation"
-              :stroke-dasharray="visual(section).dash"
-              :opacity="visual(section).opacity"
-              stroke-linecap="round"
+              :display="hidden ? 'none' : undefined"
+              :d="points.map((point, index) => `${index ? 'L' : 'M'} ${point.x} ${point.y}`).join(' ')"
+              :stroke="visual.stroke"
+              :stroke-width="visual.width * compensation"
+              :stroke-dasharray="visual.dash"
+              :opacity="visual.opacity"
+              :stroke-linecap="visual.dash ? 'butt' : 'round'"
+              :stroke-linejoin="visual.dash ? 'round' : undefined"
               fill="none"
             />
           </g>

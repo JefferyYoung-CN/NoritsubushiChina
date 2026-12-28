@@ -243,10 +243,12 @@ describe('记录页只创建基础完乘', () => {
     expect(summaries.map(row => row.lineNames)).toEqual([['一号线'], ['一号线'], ['unknown-line'], ['接续线', '一号线']]);
     const wrapper = mount(SavedRecordsPanel, { props: { network: withServices, facts: { basic, advanced } } });
     wrappers.push(wrapper);
-    // 默认进阶层只有一条进阶记录；补录层按保存顺序展示三条基础记录。
+    // 默认进阶层只有一条进阶记录；选择记录时间升序查看补录保存顺序。
     expect(wrapper.findAll('.list > li')).toHaveLength(1);
     expect(wrapper.get('.list .record-line').text()).toBe('线路：接续线 → 一号线');
     await wrapper.findAll('.layers button').find(button => button.text() === '补录')!.trigger('click');
+    await wrapper.findAll('.sort-controls button').find(button => button.text() === '记录时间')!.trigger('click');
+    await wrapper.get('.sort-controls > button').trigger('click');
     const rows = wrapper.findAll('.list > li');
     expect(rows[0].get('time').attributes('datetime')).toBe('2024-06-01');
     expect(rows[0].get('.record-line').text()).toBe('线路：一号线');
@@ -357,5 +359,58 @@ describe('记录页只创建基础完乘', () => {
     await wrapper.get('#record-note').setValue('下一条');
     await wrapper.setProps({ savedRecordId: command.id });
     expect((wrapper.get('#record-note').element as HTMLInputElement).value).toBe('下一条');
+  });
+});
+
+const advanced = [
+  { ...fact(), id: 'a', note: '第一笔', occurredOn: '2025-01-02', rideDetails: { boardingTime: '08:00' } },
+  { ...fact(), id: 'b', note: '第二笔', occurredOn: '2025-01-01' },
+  { ...fact(), id: 'c', note: '第三笔', occurredOn: '2025-01-02', rideDetails: { boardingTime: '08:00' } },
+  { ...fact(), id: 'd', note: '第四笔', occurredOn: '2025-01-02' },
+];
+function renderSaved(extra: { inCloud?: boolean; busy?: boolean } = {}) {
+  const wrapper = mount(SavedRecordsPanel, {
+    props: { network, facts: { basic: [], advanced }, ...extra },
+  });
+  wrappers.push(wrapper);
+  return wrapper;
+}
+function notes(wrapper: ReturnType<typeof renderSaved>) {
+  return wrapper.findAll('.list > li .record-note').map(row => row.text());
+}
+
+describe('已保存记录排序控件', () => {
+  test('默认乘车降序，切换记录时间与升降序后更新可见列表和无障碍状态', async () => {
+    const wrapper = renderSaved();
+    const controls = wrapper.get('[aria-label="记录排序"]');
+    expect(notes(wrapper)).toEqual(['第三笔', '第一笔', '第四笔', '第二笔']);
+    expect(controls.findAll('button')[0].attributes('aria-pressed')).toBe('true');
+    await controls.findAll('button')[1].trigger('click');
+    expect(notes(wrapper)).toEqual(['第四笔', '第三笔', '第二笔', '第一笔']);
+    expect(controls.findAll('button')[1].attributes('aria-pressed')).toBe('true');
+    const direction = controls.get('button[aria-label]');
+    await direction.trigger('click');
+    expect(direction.text()).toBe('升序 ↑');
+    expect(direction.attributes('aria-label')).toContain('切换为降序');
+    expect(notes(wrapper)).toEqual(['第一笔', '第二笔', '第三笔', '第四笔']);
+    await controls.findAll('button')[0].trigger('click');
+    expect(notes(wrapper)).toEqual(['第二笔', '第一笔', '第三笔', '第四笔']);
+  });
+
+  test('删除或保存忙碌时禁用全部排序控件', () => {
+    const wrapper = renderSaved({ busy: true });
+    expect(wrapper.get('[aria-label="记录排序"]').findAll('button').every(button => button.attributes('disabled') !== undefined)).toBe(true);
+  });
+});
+
+describe('实际保存方式提示', () => {
+  test.each([false, true])('inCloud=%s 显示对应保存位置', (inCloud) => {
+    expect(renderSaved({ inCloud }).get('.section-lead').text()).toBe(inCloud
+      ? '记录保存在云端账号中；删除会影响你自己的完成统计。'
+      : '记录只保存在本机；删除会影响你自己的完成统计。');
+  });
+
+  test('未传 inCloud 时保留本机提示', () => {
+    expect(renderSaved().get('.section-lead').text()).toBe('记录只保存在本机；删除会影响你自己的完成统计。');
   });
 });

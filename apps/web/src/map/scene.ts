@@ -51,6 +51,7 @@ export interface SceneStation {
 }
 
 export interface SceneSection {
+  readonly lineId: string;
   readonly completion: 'completed' | 'uncompleted' | 'neutral';
   readonly points: readonly ScreenPoint[];
   readonly lineColor: string | null;
@@ -221,6 +222,7 @@ export function buildMapScene(input: BuildSceneInput): MapScene {
     // 端点不在当前站点子集里的区间无法落点，直接略过而不是画到图外。
     if (!from || !to) continue;
     sceneSections.push({
+      lineId: section.lineId,
       points: Object.freeze(track ? track.map(point => Object.freeze(project(frame, point))) : [from.point, to.point]),
       lineColor: validLineColor(section.lineColor),
       geometryState: track ? 'osm-track' : 'fallback-straight',

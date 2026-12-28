@@ -9,6 +9,7 @@ import { createMappedCompute, EMPTY_REVIEWED, type CompletionResult } from '../i
 import { failureMessage, toLastSave, WorkspaceFailure, type Workspace, type WorkspaceOperation,
   type WorkspaceOptions, type WorkspaceSnapshot, type WorkspaceState } from '../integration/workspace';
 import { currentCalculation } from '../stats/calculation';
+import { newRecordId } from '../records/record-commands';
 import { ApiClientError, type ApiClient, type CloudRecord } from './api-client';
 
 type Snapshot = Omit<WorkspaceSnapshot, 'facts'> & { readonly facts: RecordFacts };
@@ -28,10 +29,6 @@ export interface CloudWorkspace extends Workspace {
   finishCloudImport(preview: unknown, confirmationCode: string): Promise<WorkspaceState>;
   requestDeleteAll: ApiClient['requestDeleteAll'];
   confirmDeleteAll(requestId: string, confirmText: string, code: string): Promise<Batch>;
-}
-
-function newId() {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 function fact({ recordType, revision, updatedAt, ...value }: CloudRecord): UserRecord {
@@ -149,7 +146,7 @@ export function createCloudWorkspace({ client, reviewedFor, onSessionInvalidated
           'E_PATH', 'view', '没有可用的乘车径路。');
         const network = networkForDateView(view);
         const split = planBasicSplit(view, basic ? facts.basic : [], network && reviewedFor?.(network));
-        const runs = split.runs.map(run => ({ ...run, id: newId() }));
+        const runs = split.runs.map(run => ({ ...run, id: newRecordId() }));
         const rows = runs.map(run => decodeRecord({ ...run, occurredOn: view.onDate, networkSnapshotId: view.snapshotId,
           ...(view.physicalLineId ? { physicalLineId: view.physicalLineId, serviceLineIds: [] }
             : { serviceLineIds: [view.serviceLineId] }),
@@ -161,7 +158,7 @@ export function createCloudWorkspace({ client, reviewedFor, onSessionInvalidated
     },
     writeAdvanced(record) {
       return run('save-advanced', async () => {
-        const row = decodeRecord({ ...record, id: newId() }, 'record', 'advanced');
+        const row = decodeRecord(record, 'record', 'advanced');
         requireValue(!row.physicalLineId, 'E_FORMAT', 'record', '进阶记录需要服务线路。');
         await append('advanced', row);
         return ready();

@@ -15,6 +15,11 @@ function mockApi() {
   function reply(data: unknown, status = 200) {
     fetchImpl.mockResolvedValueOnce(Response.json(data, { status }));
   }
+  function save(revision: number) {
+    fetchImpl.mockImplementationOnce(async (_, init) => Response.json({
+      ...JSON.parse(String(init?.body)), revision, updatedAt: time,
+    }));
+  }
   function last(method: string, path: string) {
     const [url, init] = fetchImpl.mock.lastCall!;
     expect(url).toBe(baseUrl + '/api/v1/' + path);
@@ -23,7 +28,7 @@ function mockApi() {
     return { auth: headers.get('Authorization'), match: headers.get('If-Match'),
       body: init?.body ? JSON.parse(String(init.body)) : null };
   }
-  return { client, fetchImpl, onUnauthorized, reply, last };
+  return { client, fetchImpl, onUnauthorized, reply, save, last };
 }
 
 it('allows HTTPS and loopback HTTP only', () => {
@@ -54,7 +59,7 @@ it('registers and logs in anonymously, parses rate limits and handles authentica
 });
 
 it('loads all pages, preserves edits on conflict, exports, replaces and clears records', async () => {
-  const { client, fetchImpl, reply, last } = mockApi();
+  const { client, fetchImpl, reply, save, last } = mockApi();
   const ws = createCloudWorkspace({ client });
   const basic = { id: 'first', occurredOn: '2025-01-01', networkSnapshotId: 'demo',
     fromStationId: 'a', toStationId: 'b', serviceLineIds: ['line'], sectionIds: ['section'],
@@ -73,13 +78,8 @@ it('loads all pages, preserves edits on conflict, exports, replaces and clears r
     alightingTime: '09:30', alightingPlatform: '2', trainNumber: 'demo', serviceClass: 'local',
     trainName: 'sample', destination: 'b', operator: 'demo', operationNumber: '3', seatClass: 'standard',
     carNumber: '4', seatNumber: '5', fare: { amount: '6.50', currency: 'CNY' } } as const;
-  function save(revision: number) {
-    fetchImpl.mockImplementationOnce(async (_, init) => Response.json({
-      ...JSON.parse(String(init?.body)), revision, updatedAt: time,
-    }));
-  }
   save(7);
-  const written = await ws.writeAdvanced({ ...advanced, rideDetails });
+  const written = await ws.writeAdvanced({ ...advanced, id: 'third', rideDetails });
   expect(written.phase).toBe('ready');
   const id = written.snapshot!.facts.advanced[1]!.id;
   const path = 'records/' + id;
@@ -136,4 +136,25 @@ it('loads all pages, preserves edits on conflict, exports, replaces and clears r
   expect(last('POST', 'deletions/delete/confirm').body).toEqual({ confirmText: 'DELETE', code });
   expect(ws.getState()).toMatchObject({ phase: 'idle', snapshot: null });
   expect(ws.isOpen()).toBe(false);
+});
+
+it('preserves the submitted advanced ID for immediately saving ride details', async () => {
+  const { client, reply, save, last } = mockApi();
+  const ws = createCloudWorkspace({ client });
+  reply({ items: [], nextCursor: null });
+  await ws.open();
+  const record = { id: '0123456789abcdef0123456789abcdef', occurredOn: '2025-01-01',
+    networkSnapshotId: 'demo', fromStationId: 'a', toStationId: 'b',
+    serviceLineIds: ['line'], sectionIds: ['section'], note: '', vehicle: '' };
+  save(1);
+  const created = await ws.writeAdvanced(record);
+  expect(created.phase).toBe('ready');
+  const rideDetails = { boardingTime: '09:00', trainNumber: 'G123' };
+  save(2);
+  const edited = await ws.editMetadata('advanced', record.id, { rideDetails });
+  expect(edited.phase).toBe('ready');
+  expect(last('PUT', 'records/' + record.id)).toMatchObject({
+    match: '"1"', body: { id: record.id, recordType: 'advanced', rideDetails },
+  });
+  expect(edited.snapshot?.facts.advanced).toEqual([{ ...record, rideDetails }]);
 });

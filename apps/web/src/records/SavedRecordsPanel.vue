@@ -16,6 +16,7 @@ import {
 import type { RecordMetadata, VehicleDetails, VehicleRef } from '../../../../packages/application/records.mjs';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 import { summarizeRecords, type RecordLayer, type RecordSummary, type RecordSummaryInput } from './record-commands';
+import { sortRecords, type RecordSortBy, type RecordSortDir } from './record-sort';
 
 export interface RecordEditFeedback {
   readonly seq: number;
@@ -25,18 +26,21 @@ export interface RecordEditFeedback {
   readonly message: string;
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   network: TransitNetwork;
   facts: { readonly basic: readonly RecordSummaryInput[]; readonly advanced: readonly RecordSummaryInput[] };
   busy?: boolean;
+  inCloud?: boolean;
   editFeedback?: RecordEditFeedback | null;
-}>();
+}>(), { inCloud: false });
 const emit = defineEmits<{
   remove: [layer: RecordLayer, id: string];
   edit: [layer: RecordLayer, id: string, patch: RecordMetadata];
 }>();
 /** 查看记录页默认展示乘车记录；补录（原基础记录）仍在同一页，只是不再是默认层。 */
 const layer = ref<RecordLayer>('advanced');
+const sortBy = ref<RecordSortBy>('rideTime');
+const sortDir = ref<RecordSortDir>('desc');
 /** 乘车记录的路径细节按记录展开，默认收起，避免长列表一次铺满。 */
 const expanded = ref<ReadonlySet<string>>(new Set());
 function toggleDetails(id: string): void {
@@ -156,7 +160,10 @@ async function focusEditButton(record: { layer: RecordLayer; id: string }): Prom
   if (button?.isConnected) button.focus();
   else section.value?.focus();
 }
-const records = computed(() => summarizeRecords(props.facts, props.network).filter(record => record.layer === layer.value));
+const records = computed(() => summarizeRecords({
+  basic: layer.value === 'basic' ? sortRecords(props.facts.basic, sortBy.value, sortDir.value) : [],
+  advanced: layer.value === 'advanced' ? sortRecords(props.facts.advanced, sortBy.value, sortDir.value) : [],
+}, props.network));
 watch(layer, () => { deleteTarget.value = null; editing.value = null; editError.value = null; savedNotice.value = null; });
 watch(() => props.editFeedback, (feedback) => {
   if (!feedback) {
@@ -211,12 +218,20 @@ async function confirmDelete(): Promise<void> {
   <section ref="section" class="records" aria-labelledby="saved-title" tabindex="-1">
     <div class="section-head">
       <h2 id="saved-title">已保存的记录</h2>
-      <p class="section-lead">记录只保存在本机；删除会影响你自己的完成统计。</p>
+      <p class="section-lead">{{ inCloud ? '记录保存在云端账号中；删除会影响你自己的完成统计。' : '记录只保存在本机；删除会影响你自己的完成统计。' }}</p>
     </div>
     <p class="sr-only" role="status" aria-live="polite">{{ cancelNotice }}</p>
     <div role="group" aria-label="记录类型" class="layers">
       <button type="button" :aria-pressed="layer === 'advanced'" @click="layer = 'advanced'">乘车记录</button>
       <button type="button" :aria-pressed="layer === 'basic'" @click="layer = 'basic'">补录</button>
+    </div>
+    <div class="sort-controls" role="group" aria-label="记录排序">
+      <div class="sort-options">
+        <button type="button" :aria-pressed="sortBy === 'rideTime'" :disabled="busy" @click="sortBy = 'rideTime'">乘车时间</button>
+        <button type="button" :aria-pressed="sortBy === 'recordedOrder'" :disabled="busy" @click="sortBy = 'recordedOrder'">记录时间</button>
+      </div>
+      <button type="button" class="quiet" :disabled="busy" :aria-label="`当前${sortDir === 'desc' ? '降序，切换为升序' : '升序，切换为降序'}`"
+        @click="sortDir = sortDir === 'desc' ? 'asc' : 'desc'">{{ sortDir === 'desc' ? '降序 ↓' : '升序 ↑' }}</button>
     </div>
     <h3 class="count">已保存（{{ records.length }} 条）</h3>
     <p v-if="records.length === 0" class="empty">当前类型尚无记录。可以到「乘车记录」或「补录」保存一次乘车。</p>
@@ -306,16 +321,18 @@ async function confirmDelete(): Promise<void> {
 .records { display: grid; gap: .9rem; min-width: 0; }
 h2, h3 { margin: 0; }
 .count { font-size: .88rem; color: var(--ink-3); font-weight: 600; }
-.layers {
+.sort-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.sort-controls > button { min-height: 38px; padding: .3rem .75rem; }
+:is(.layers, .sort-options) {
   display: inline-flex; gap: .25rem; padding: .22rem;
   background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-1); width: fit-content;
 }
-.layers button {
+:is(.layers, .sort-options) button {
   min-height: 38px; padding: .3rem .95rem; border: 1px solid transparent; border-radius: 6px;
   background: transparent; color: var(--ink-2); font-size: .88rem; font-weight: 550;
 }
-.layers button:hover:not(:disabled) { background: var(--brand-soft); border-color: transparent; color: var(--brand); }
-.layers button[aria-pressed="true"] {
+:is(.layers, .sort-options) button:hover:not(:disabled) { background: var(--brand-soft); border-color: transparent; color: var(--brand); }
+:is(.layers, .sort-options) button[aria-pressed="true"] {
   background: var(--surface); border-color: var(--line); color: var(--brand); font-weight: 650;
   box-shadow: var(--shadow-1);
 }

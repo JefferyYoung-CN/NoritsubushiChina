@@ -69,8 +69,8 @@ describe('进阶保存状态机', () => {
     expect(result.recalculated).toBe(true);
     expect(result.message).toBe('乘车记录已保存，统计已更新。');
     expect(calls.length).toBe(2);
-    expect(calls[0].startsWith('write:record-')).toBe(true);
-    expect(calls[0].endsWith(':snap-1')).toBe(true);
+    expect(result.recordId).toMatch(/^[0-9a-f]{32}$/);
+    expect(calls[0]).toBe(`write:${result.recordId}:snap-1`);
     expect(calls[1]).toBe('calculate');
   });
 

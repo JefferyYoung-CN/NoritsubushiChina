@@ -53,7 +53,7 @@ const hiddenLabelText = computed(() =>
             :stroke="item.stroke"
             :stroke-width="item.width"
             :stroke-dasharray="item.dash === 'none' ? undefined : item.dash"
-            stroke-linecap="round"
+            :stroke-linecap="item.dash === 'none' ? 'round' : 'butt'"
           />
         </svg>
         <span>{{ item.description }}</span>

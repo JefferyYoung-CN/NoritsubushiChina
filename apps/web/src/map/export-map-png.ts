@@ -1,7 +1,7 @@
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 import type { MapCompletionSummary } from './completion-map-model';
 import { buildMapScene } from './scene';
-import { sectionVisual } from './styles';
+import { buildSectionPaths } from './dashed-runs';
 import type { MapSectionInput, MapStationInput } from './types';
 
 export const MAP_EXPORT_PRESETS = Object.freeze({
@@ -120,14 +120,15 @@ export function drawCompletionMapPoster(ctx: PosterContext, input: ExportMapPngI
       ctx.fill();
       ctx.stroke();
       ctx.clip();
-      for (const section of scene.sections) {
-        const visual = sectionVisual(section, scene.geometrySummary.trackCount);
+      for (const { visual, points, hidden } of buildSectionPaths(scene.sections, scene.geometrySummary.trackCount)) {
+        if (hidden) continue;
         ctx.strokeStyle = visual.stroke;
         ctx.lineWidth = visual.width * s;
+        ctx.lineCap = visual.dash ? 'butt' : 'round';
         ctx.globalAlpha = visual.opacity;
         ctx.setLineDash(visual.dash?.split(/\s+/).map(value => Number(value) * s) ?? []);
         ctx.beginPath();
-        section.points.forEach((point, index) => {
+        points.forEach((point, index) => {
           if (index === 0) ctx.moveTo(point.x, point.y);
           else ctx.lineTo(point.x, point.y);
         });
@@ -135,6 +136,7 @@ export function drawCompletionMapPoster(ctx: PosterContext, input: ExportMapPngI
       }
       ctx.globalAlpha = 1;
       ctx.setLineDash([]);
+      ctx.lineCap = 'round';
       for (const station of showStations ? scene.stations : []) dot(station.point.x, station.point.y, station.completion);
       font(14);
       ctx.fillStyle = '#0f172a';
@@ -178,6 +180,7 @@ export function drawCompletionMapPoster(ctx: PosterContext, input: ExportMapPngI
       const itemWidth = ctx.measureText(item.label).width + 72 * s;
       if (lx + itemWidth > width - margin) { lx = margin; ly += 34 * s; }
       ctx.setLineDash(item.dash?.map(value => value * s) ?? []);
+      ctx.lineCap = item.dash?.length ? 'butt' : 'round';
       if (item.state) dot(lx + 16 * s, ly - 5 * s, item.state);
       else {
         ctx.beginPath();

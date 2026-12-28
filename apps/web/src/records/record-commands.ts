@@ -56,11 +56,9 @@ export function commandFromDraft(draft: RecordDraft, id: string): RecordCommand 
   };
 }
 
-/** 稳定记录 id：时间前缀便于人工排查，随机后缀避免同秒冲突。 */
-export function newRecordId(now: Date = new Date(), random: () => number = Math.random): string {
-  const stamp = now.toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
-  const suffix = Math.floor(random() * 0xffffff).toString(16).padStart(6, '0');
-  return `record-${stamp}-${suffix}`;
+/** 新记录使用 128 位密码学安全随机标识。 */
+export function newRecordId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 /**

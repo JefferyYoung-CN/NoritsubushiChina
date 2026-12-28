@@ -7,12 +7,12 @@ import type { LoadedNetwork, NetworkSource } from './network-loader';
 import { assetHref } from './transit-pilot';
 import { loadNetworkInput, networkOverview, reviewedFor } from './integration/network-input';
 import { useMapGeometry } from './integration/use-map-geometry';
-import { PAGE_COPY, EARLIEST_DATE, clampDate, clampToWindow, coverageWindow, dateBounds, defaultDate, envelopeNotice, sourceLabel, stepView, VIEWS, viewAvailability, type ActiveView, type CoverageWindow } from './integration/app-state';
+import { PAGE_COPY, EARLIEST_DATE, clampDate, clampToWindow, coverageWindow, dateBounds, defaultDate, envelopeNotice, rideDateError, rideDateLimit, sourceLabel, stepView, VIEWS, viewAvailability, type ActiveView, type CoverageWindow } from './integration/app-state';
 import { serviceCandidates } from './integration/trip';
 import { buildPhysicalTrip } from './records/physical-route';
 import { createWorkspace, type Workspace, type WorkspaceState } from './integration/workspace';
 import { useSessionActions } from './integration/session-actions';
-import { runAdvancedSave } from './integration/advanced-save';
+import { isAdvancedRecordInput, runAdvancedSave } from './integration/advanced-save';
 import { currentCalculation, describeCalculation } from './stats/calculation';
 import { buildDimensionStatistics } from './stats/dimensions';
 import type { StatisticsData, StatisticsScope } from './stats/statistics';
@@ -24,8 +24,7 @@ import { useBackupActions } from './integration/backup-actions';
 import OverviewPanel from './integration/OverviewPanel.vue';
 import SnapshotSummary from './integration/SnapshotSummary.vue';
 import RecordsPanel from './records/RecordsPanel.vue';
-import SavedRecordsPanel from './records/SavedRecordsPanel.vue';
-import type { RecordEditFeedback } from './records/SavedRecordsPanel.vue';
+import SavedRecordsPanel, { type RecordEditFeedback } from './records/SavedRecordsPanel.vue';
 import StatsPanel from './stats/StatsPanel.vue';
 import CloudAccountPanel from './cloud/CloudAccountPanel.vue';
 import CloudDataActions from './cloud/CloudDataActions.vue';
@@ -116,6 +115,7 @@ const coverage = computed<CoverageWindow | null>(() => (loadedNetworks
   ? coverageWindow(loadedNetworks.coverage)
   : (network.value ? { min: EARLIEST_DATE, max: network.value.knowledgeThrough } : null)));
 const bounds = computed(() => dateBounds(coverage.value, onDate.value));
+const rideDateMax = computed(() => rideDateLimit(bounds.value.max));
 const advancedServices = computed<readonly ServiceCandidate[]>(() =>
   (network.value ? serviceCandidates(network.value, onDate.value) : []));
 const advancedPending = computed<readonly PendingItem[]>(() =>
@@ -126,6 +126,7 @@ const tripResult = computed(() => {
   return buildPhysicalTrip(current, { onDate: onDate.value, ...trip.value });
 });
 const tripView = computed(() => (tripResult.value?.ok ? tripResult.value.view : null));
+const basicDateError = computed(() => rideDateError(tripView.value?.onDate ?? onDate.value, rideDateMax.value));
 const tripMessage = computed(() => (tripResult.value && !tripResult.value.ok ? tripResult.value.message : ''));
 const expected = computed(() => currentCalculation(onDate.value, network.value?.snapshotId ?? ''));
 const routeCompletion = computed(() => describeRouteCompletion({ derived: session.value.snapshot?.derived ?? null,
@@ -355,9 +356,11 @@ async function saveVehicle(id: string, details: VehicleDetails, rideDetails?: Ri
 async function onAdvancedSave(payload: unknown): Promise<void> {
   const current = network.value;
   if (!current || busy.value || snapshotError.value) { status.value = '网络或日期尚未就绪，乘车记录未保存'; return; }
-  if (!workspaceOpen.value) { status.value = '本地工作区尚未就绪，乘车记录未保存'; return; }
+  if (!workspaceOpen.value) { status.value = `${inCloud.value ? '云端' : '本地'}工作区尚未就绪，乘车记录未保存`; return; }
+  const savedDate = isAdvancedRecordInput(payload) ? payload.occurredOn : onDate.value;
+  advancedError.value = rideDateError(savedDate, rideDateMax.value);
+  if (advancedError.value) return;
   busy.value = true;
-  advancedError.value = '';
   vehicleFeedback.value = null;
   savedVehicleOnPrompt = false;
   try {
@@ -368,9 +371,6 @@ async function onAdvancedSave(payload: unknown): Promise<void> {
     }, payload, current);
     status.value = result.message;
     if (result.saved && result.recordId) {
-      const savedDate = typeof (payload as { occurredOn?: unknown })?.occurredOn === 'string'
-        ? (payload as { occurredOn: string }).occurredOn
-        : onDate.value;
       advancedSaved.value = {
         recordId: result.recordId,
         occurredOn: savedDate,
@@ -426,10 +426,10 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
     <div v-if="state.kind === 'ready'" :id="`panel-${view}`" role="tabpanel" :aria-labelledby="`tab-${view}`">
       <div v-if="view === 'records' || view === 'advanced'" class="page-toolbar">
         <label class="date-field" :for="`${view}-page-date`">乘车日期
-          <DateField :id="`${view}-page-date`" :value="bounds.onDate" :min="bounds.min" :max="bounds.max"
+          <DateField :id="`${view}-page-date`" :value="bounds.onDate" :min="bounds.min" :max="rideDateMax"
             :disabled="busy" @change="setDate" />
         </label>
-        <span class="date-range" aria-live="polite">{{ bounds.min }} 至 {{ bounds.max }} · 只统计不晚于知识截止日的记录</span>
+        <span class="date-range" aria-live="polite">{{ bounds.min }} 至 {{ rideDateMax }} · 按上海时间最晚可选明天，且不超过快照覆盖范围</span>
       </div>
     <template v-if="view === 'records' && network">
       <p class="note" role="status">补录只记起终点与物理线路，不参与车站乘降统计；想完整记录一次乘车（含接续与车辆）请用「乘车记录」。</p>
@@ -439,12 +439,13 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
         @recalculate="recalculate" />
       <RecordsPanel v-if="tripView" :network="network" :view="tripView" :facts="session.snapshot?.facts ?? { basic: [], advanced: [] }"
         :reviewed="reviewedFor(network.snapshotId)" :busy="busy || !!snapshotError" :saved-record-id="savedRecordId" :last-save="lastSave"
-        :alert="failure?.operation === 'save-basic' ? { message: failure.message, retryable: failure.retryable, action: 'save' } : null"
-        @add="addRecord" @retry-calculation="recalculate" />
+        :alert="basicDateError ? { message: basicDateError, retryable: false }
+          : failure?.operation === 'save-basic' ? { message: failure.message, retryable: failure.retryable, action: 'save' } : null"
+        @add="!basicDateError && addRecord($event)" @retry-calculation="recalculate" />
     </template>
     <template v-else-if="view === 'saved' && network">
       <SavedRecordsPanel :network="network" :facts="session.snapshot?.facts ?? { basic: [], advanced: [] }"
-        :busy="busy" :edit-feedback="editFeedback" @remove="removeRecord" @edit="editRecord" />
+        :busy="busy" :in-cloud="inCloud" :edit-feedback="editFeedback" @remove="removeRecord" @edit="editRecord" />
     </template>
     <template v-else-if="view === 'stats'">
       <StatsPanel :data="statsData" :dimensions="statsDimensions" :calculation="calculation" :city-names="cityNames" :busy="busy || !!snapshotError"
