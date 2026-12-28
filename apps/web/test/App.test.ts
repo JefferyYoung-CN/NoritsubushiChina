@@ -104,6 +104,7 @@ describe('App user flows', () => {
     expect(wrapper.find('#adv-origin').attributes('disabled')).toBeUndefined();
     expect(wrapper.find('.browser').exists()).toBe(false);
     expect(wrapper.get('.envelope-notice').text()).toContain('模拟重建封套');
+    expect(wrapper.get('footer .footer-tag').text()).toBe('程序 alpha.01 · 线网数据 模拟（2024.01）');
     expect(wrapper.find('#snapshot-title').exists()).toBe(false);
     await wrapper.get('#tab-stats').trigger('click'); await flushPromises();
     expect(wrapper.get('.page-lead').text()).toContain('已乘坐与未乘坐情况');
@@ -200,6 +201,7 @@ describe('App user flows', () => {
     mocks.load.mockImplementation(() => new Promise<NetworkLoadState>(() => {}));
     const wrapper = render(); await flushPromises();
     expect(wrapper.text()).toContain('正在加载并校验线网数据');
+    expect(wrapper.get('footer .footer-tag').text()).toBe('程序 alpha.01');
     expect(wrapper.get('#content').attributes('aria-busy')).toBe('true');
     expect(mocks.open).not.toHaveBeenCalled();
   });

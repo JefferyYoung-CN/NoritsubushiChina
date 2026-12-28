@@ -5,7 +5,7 @@ import {
 } from '../../src/feedback/issue';
 
 const FULL = {
-  version: '0.1.0-pilot.1',
+  version: 'alpha.01',
   snapshotId: 'simulated-demo-0001',
   page: '乘车记录',
   errorCode: 'E_STORAGE',
@@ -14,7 +14,7 @@ const FULL = {
 describe('反馈预填的诊断字段', () => {
   test('四项按固定顺序列出，带实际值', () => {
     expect(diagnosticRows(FULL)).toEqual([
-      { label: '应用版本', value: '0.1.0-pilot.1' },
+      { label: '应用版本', value: 'alpha.01' },
       { label: '数据快照', value: 'simulated-demo-0001' },
       { label: '页面或操作', value: '乘车记录' },
       { label: '错误码', value: 'E_STORAGE' },
@@ -45,7 +45,7 @@ describe('反馈预填的诊断字段', () => {
 
   test('标题先页面后定位项：有错误码用错误码，没有就用版本', () => {
     expect(buildFeedbackTitle(FULL)).toBe('[反馈] 乘车记录 · E_STORAGE');
-    expect(buildFeedbackTitle({ ...FULL, errorCode: null })).toBe('[反馈] 乘车记录 · 0.1.0-pilot.1');
+    expect(buildFeedbackTitle({ ...FULL, errorCode: null })).toBe('[反馈] 乘车记录 · alpha.01');
   });
 });
 

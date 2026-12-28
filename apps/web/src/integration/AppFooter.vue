@@ -1,12 +1,14 @@
 <script setup lang="ts">
+import { APP_VERSION, formatDataVersion } from '../feedback/app-version';
 import FeedbackLink from '../feedback/FeedbackLink.vue';
+import type { InputOverview } from '../input';
 
 defineProps<{
   attributionPrefix: string;
   copyrightUrl: string;
   coordinateTableHref: string | null;
   sectionGeometryTableHref: string | null;
-  snapshotId: string | null;
+  overview: InputOverview | null;
   pageTitle: string;
   feedbackErrorCode: string | null;
 }>();
@@ -31,8 +33,11 @@ defineProps<{
           <a v-if="sectionGeometryTableHref" :href="sectionGeometryTableHref" download data-asset="section-geometry">下载线形表（ODbL）</a>
         </p>
       </div>
-      <span class="footer-tag">线网数据概览</span>
+      <span class="footer-tag">
+        程序 {{ APP_VERSION }}
+        <template v-if="overview">· 线网数据 {{ formatDataVersion(overview.sourceKind, overview.snapshotAsOf) }}</template>
+      </span>
     </div>
-    <FeedbackLink :snapshot-id="snapshotId" :page="pageTitle" :error-code="feedbackErrorCode" />
+    <FeedbackLink :snapshot-id="overview?.snapshotId ?? null" :page="pageTitle" :error-code="feedbackErrorCode" />
   </footer>
 </template>

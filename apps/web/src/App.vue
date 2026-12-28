@@ -492,7 +492,7 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
     :copyright-url="COPYRIGHT_URL"
     :coordinate-table-href="coordinateTableHref"
     :section-geometry-table-href="sectionGeometryTableHref"
-    :snapshot-id="overview ? overview.snapshotId : null"
+    :overview="overview"
     :page-title="page.title"
     :feedback-error-code="feedbackErrorCode"
   />

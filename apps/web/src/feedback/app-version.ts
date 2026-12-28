@@ -1,7 +1,9 @@
-/**
- * 应用版本的唯一来源：`apps/web/package.json` 的 `version`。
- * 反馈预填与页面展示都读这一个值，避免另设常量后与发布记录脱节。
- */
-import { version } from '../../package.json';
+export const APP_VERSION = 'alpha.01';
+export const DATA_VERSION = '2026.12.01';
 
-export const APP_VERSION = version;
+export function formatDataVersion(sourceKind: string, snapshotAsOf?: string): string {
+  if (sourceKind !== 'simulated') return DATA_VERSION;
+  return snapshotAsOf && /^\d{4}-\d{2}-\d{2}$/.test(snapshotAsOf)
+    ? `模拟（${snapshotAsOf.slice(0, 7).replace('-', '.')}）`
+    : '模拟数据';
+}
