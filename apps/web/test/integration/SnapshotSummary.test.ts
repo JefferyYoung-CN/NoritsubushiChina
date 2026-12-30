@@ -12,6 +12,6 @@ test('线网版本与内部快照标识分行展示，模拟包不显示正式�
 
   expect(metadata()).toMatchObject({ 线网数据版本: '模拟（2024.01）', 内部快照标识: overview.snapshotId });
   await wrapper.setProps({ overview: { ...overview, sourceKind: 'real-internal-test', snapshotId: 'test-real' } });
-  expect(metadata()).toMatchObject({ 线网数据版本: '2026.12.01', 内部快照标识: 'test-real' });
+  expect(metadata()).toMatchObject({ 线网数据版本: '2026.12.02', 内部快照标识: 'test-real' });
   wrapper.unmount();
 });
