@@ -3,6 +3,7 @@ import { encodeBackup } from '../../../../packages/application/backup.mjs';
 import { createApiClient } from '../../src/cloud/api-client';
 import { createCloudWorkspace } from '../../src/cloud/cloud-workspace';
 import { resolveApiBaseUrl } from '../../src/cloud/config';
+import { fact, fixtureNetwork, ON_DATE } from '../integration/fixtures';
 
 const baseUrl = 'https://api.railcover.org';
 const time = '2030-01-01T00:00:00Z';
@@ -71,8 +72,8 @@ it('loads all pages, preserves edits on conflict, exports, replaces and clears r
   reply({ items: [{ ...advanced, ...version, recordType: 'advanced' }], nextCursor: null });
   const opened = await ws.open();
   expect(opened.snapshot?.facts).toEqual({ basic: [basic], advanced: [advanced] });
-  expect(fetchImpl.mock.calls[0]?.[0]).toBe(baseUrl + '/api/v1/records?limit=200');
-  last('GET', 'records?limit=200&cursor=x%2Fy');
+  expect(fetchImpl.mock.calls[0]?.[0]).toBe(baseUrl + '/api/v1/records?limit=2000');
+  last('GET', 'records?limit=2000&cursor=x%2Fy');
 
   const rideDetails = { boardingTime: '09:00', boardingPlatform: '1', alightingDate: basic.occurredOn,
     alightingTime: '09:30', alightingPlatform: '2', trainNumber: 'demo', serviceClass: 'local',
@@ -126,7 +127,7 @@ it('loads all pages, preserves edits on conflict, exports, replaces and clears r
   const request = fetchImpl.mock.calls.at(-2)![1]!;
   expect(new Headers(request.headers).get('If-Match')).toBe('*');
   expect(JSON.parse(String(request.body))).toEqual({ confirmReplace: true, confirmationCode: code, manifest, records });
-  last('GET', 'records?limit=200');
+  last('GET', 'records?limit=2000');
 
   reply({ requestId: 'delete', confirmText: 'DELETE', expiresAt: time, recordCount: 2 });
   const challenge = await ws.requestDeleteAll();
@@ -136,6 +137,49 @@ it('loads all pages, preserves edits on conflict, exports, replaces and clears r
   expect(last('POST', 'deletions/delete/confirm').body).toEqual({ confirmText: 'DELETE', code });
   expect(ws.getState()).toMatchObject({ phase: 'idle', snapshot: null });
   expect(ws.isOpen()).toBe(false);
+});
+
+it('accepts 2000 records per page and rejects oversized pages before decoding records', async () => {
+  const { client, reply } = mockApi();
+  const items = Array.from({ length: 2000 }, (_, i) => ({
+    ...fact({ id: String(i) }), recordType: 'basic', revision: 1, updatedAt: time,
+  }));
+  reply({ items, nextCursor: null });
+  await expect(client.listAllRecords()).resolves.toHaveLength(2000);
+  reply({ items: [...items, null], nextCursor: null });
+  await expect(client.listAllRecords()).rejects.toMatchObject({ code: 'E_FORMAT', path: 'items' });
+});
+
+it('accepts cloud statistics without contributions and skips local mapping on the same snapshot', async () => {
+  const { client, reply, last } = mockApi();
+  const network = fixtureNetwork();
+  const reviewedFor = vi.fn();
+  const ws = createCloudWorkspace({ client, reviewedFor });
+  const record = fact();
+  reply({ items: [{ ...record, recordType: 'advanced', revision: 1, updatedAt: time }], nextCursor: null });
+  await ws.open();
+
+  const measure = { statisticsBasis: 'metres', noMileageLabel: false, mileageStatus: 'available',
+    sectionCount: 1, lengthMetres: 1000 };
+  const empty = { ...measure, sectionCount: 0, lengthMetres: 0 };
+  const statistics = { snapshotId: network.snapshotId, onDate: ON_DATE, sourceKind: network.sourceKind,
+    normal: { denominator: { ...measure, sectionCount: 3, lengthMetres: 3000 }, completed: measure },
+    retired: { denominator: empty, completed: empty }, temporarySectionCount: 0, cities: [] };
+  const advanced = [{ sectionId: 'sAB', firstCompletedOn: record.occurredOn }];
+  const stations = ['A', 'B'].map(stationId => ({ stationId, firstCompletedOn: record.occurredOn }));
+  const result = { basic: [], advanced, overall: advanced, pending: [], stations, statistics };
+  reply({ ...result, snapshotId: network.snapshotId, onDate: ON_DATE, inputRevision: 7 });
+  const state = await ws.calculate(network, ON_DATE);
+  last('GET', 'statistics?onDate=' + ON_DATE);
+  expect(state.phase).toBe('ready');
+  expect(state.snapshot?.calculation?.context?.inputRevision).toBe(7);
+  expect(state.snapshot?.derived).toEqual({ ...result, contributions: [] });
+  expect(reviewedFor).not.toHaveBeenCalled();
+
+  reply({ error: { code: 'E_NOT_FOUND' } }, 404);
+  const fallback = await ws.calculate(network, ON_DATE);
+  expect(reviewedFor).toHaveBeenCalledWith(network);
+  expect(fallback.snapshot?.derived?.contributions).toEqual([{ recordId: record.id, sectionIds: record.sectionIds }]);
 });
 
 it('preserves the submitted advanced ID for immediately saving ride details', async () => {

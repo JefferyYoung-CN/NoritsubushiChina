@@ -185,16 +185,16 @@ export function createApiClient({ baseUrl, getToken, fetchImpl = globalThis.fetc
       const items: CloudRecord[] = [];
       const seen = new Set<string>();
       const token = getToken();
-      let path = 'records?limit=200';
+      let path = 'records?limit=2000';
       while (true) {
         const page = await json(path);
         requireValue(token === getToken(), 'E_ABORT', 'session', '会话已变化');
-        for (const item of array(page.items, 'items', 200)) items.push(record(item));
+        for (const item of array(page.items, 'items', 2000)) items.push(record(item));
         if (page.nextCursor == null) return Object.freeze(items);
         const cursor = text(page.nextCursor, 'nextCursor', 4096);
         valid(!seen.has(cursor));
         seen.add(cursor);
-        path = 'records?limit=200&cursor=' + encodeURIComponent(cursor);
+        path = 'records?limit=2000&cursor=' + encodeURIComponent(cursor);
       }
     },
     async getRecord(id: string) { return record(await json('records/' + segment(id)), id); },

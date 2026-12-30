@@ -195,10 +195,6 @@ export function createCloudWorkspace({ client, reviewedFor, onSessionInvalidated
           const result = await client.getStatistics(onDate);
           const { snapshotId, inputRevision: remoteRevision, onDate: date, ...completion } = result;
           inputRevision = remoteRevision;
-          // 服务端聚合不含每条记录的贡献，只有同一拓扑下才能补齐。
-          if (!completion.contributions.length && snapshotId === network.snapshotId && date <= network.knowledgeThrough) {
-            completion.contributions = compute().contributions;
-          }
           derived = Object.freeze(completion);
         } catch (error) {
           if (!(error instanceof ApiClientError && (error.status === 404 ||

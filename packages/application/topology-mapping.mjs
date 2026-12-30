@@ -16,7 +16,7 @@
  *     throughServicePairs 显式维护的运营线路对（无序数组对）；直通事实只在显式关系齐备时
  *                         才可映射。绝不从共享车站/邻接/连通性推断，这里也没有推断代码。
  *
- * 输出：{ mappedFacts, pending }（经 validation.independent 深冻结的独立快照）。
+ * 输出：{ mappedFacts, pending }（深冻结的独立快照）。
  *   mappedFacts[i] = { recordId, layer, occurredOn, fromStationId, toStationId, sections }
  *     sections[j] = { sectionId, completedOn }，sectionId 为当前快照区间身份；
  *     completedOn 默认等于事实发生日期，合并区间则等于「覆盖其全部旧区间的最晚完乘日期」。
@@ -35,8 +35,8 @@
  * record.sectionIds 的直接累加，pending 直接并入 completion 的 pending 数组。completion
  * 的 accumulate 取最早日期，因此合并组内每条事实都携带组内最晚日期即可保证最终最早日期正确。
  */
-import { active, array, day, fields, freeze, independent, object, requireValue, text } from './validation.mjs';
-import { buildDateView, closureForSection, passengerEndpointsAvailable, sectionAvailableForRide } from './date-view.mjs';
+import { active, array, day, fields, freeze, object, requireValue, text } from './validation.mjs';
+import { closureForSection, passengerEndpointsAvailable, sectionAvailableForRide, validateRecordPath } from './date-view.mjs';
 import { indexSectionMappings, stationInsertions } from './station-insertion.mjs';
 import { MAX_RECORDS_PER_LAYER } from './records.mjs';
 
@@ -165,6 +165,55 @@ function decodeReviewed(reviewed) {
   return result;
 }
 
+function groupBy(rows, field) {
+  const groups = new Map();
+  for (const row of rows) {
+    const key = row[field];
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  }
+  return groups;
+}
+
+function buildRideIndex(network, sectionsById) {
+  const membershipsByService = groupBy(network.memberships, 'serviceId');
+  const membershipsByServiceSection = new Map();
+  for (const [id, members] of membershipsByService) {
+    membershipsByServiceSection.set(id, groupBy(members, 'sectionId'));
+  }
+  const suspensionsBySection = new Map();
+  for (const row of network.policies.suspensions) {
+    for (const id of row.sectionIds) {
+      if (!suspensionsBySection.has(id)) suspensionsBySection.set(id, []);
+      suspensionsBySection.get(id).push(row);
+    }
+  }
+  return {
+    servicesById: new Map(network.services.map(row => [row.id, row])),
+    linesById: new Map(network.lines.map(row => [row.id, row])),
+    sectionsById, sectionsByLine: groupBy(network.sections, 'lineId'),
+    membershipsByService, membershipsByServiceSection, membershipsBySection: groupBy(network.memberships, 'sectionId'),
+    passengerPeriodsByStation: groupBy(network.passengerPeriods, 'stationId'),
+    passengerOpeningsByStation: groupBy(network.passengerOpenings ?? [], 'stationId'),
+    closuresByLine: groupBy(network.policies.closures, 'lineId'), suspensionsBySection,
+    serviceTopologies: new Map(), physicalTopologies: new Map(), pathResults: new Map(),
+  };
+}
+
+function pathFailure(network, index, request) {
+  const { onDate, physicalLineId, serviceLineId, fromStationId, toStationId, sectionIds } = request;
+  const key = JSON.stringify([onDate, physicalLineId, serviceLineId, fromStationId, toStationId, sectionIds]);
+  if (index.pathResults.has(key)) return index.pathResults.get(key);
+  let reason = null;
+  try {
+    validateRecordPath(network, request, index);
+  } catch (error) {
+    reason = error?.code === 'E_SERVICE_ALIGN' ? 'service-alignment-required' : 'path-mapping-required';
+  }
+  index.pathResults.set(key, reason);
+  return reason;
+}
+
 /**
  * 从快照构建本次统计的映射索引。每个原区间对应一个有序目标列表，null 表示无法可靠对应。
  * 只有明确的原路增站事件可给出两个目标，不能从邻接关系推断。
@@ -172,6 +221,7 @@ function decodeReviewed(reviewed) {
 function buildTopology(network, onDate) {
   const index = indexSectionMappings(network);
   const { sections, stations, bySource, newToOlds, events } = index;
+  const rides = buildRideIndex(network, sections);
   const insertions = stationInsertions(index, onDate);
   const targetsBySource = new Map();
   for (const [id, section] of sections) {
@@ -188,7 +238,7 @@ function buildTopology(network, onDate) {
     } else {
       // 到期且缺映射的旧段不能作为当前区间计入；显式废线按停运前拓扑单独统计。
       const expired = section.until !== null && section.until <= onDate;
-      targetsBySource.set(id, expired && !closureForSection(section, network, onDate) ? null : [id]);
+      targetsBySource.set(id, expired && !closureForSection(section, network, onDate, rides) ? null : [id]);
     }
   }
   // 多旧→一新的合并组；1:1 映射不构成合并组，直接按单条目标改写。
@@ -201,7 +251,7 @@ function buildTopology(network, onDate) {
     // 增站旧段按自身日期处理，不参与合并；争用其子段的组也不能算作已完整覆盖。
     for (const old of olds) if (!insertions.has(old)) groupOfOld.set(old, group);
   }
-  return { snapshotId: network.snapshotId, sections, stations, targetsBySource, groups, groupOfOld };
+  return { snapshotId: network.snapshotId, sections, stations, targetsBySource, groups, groupOfOld, rides };
 }
 
 /**
@@ -258,50 +308,46 @@ function evaluate(record, layer, topology, reviewed, network) {
   // Geometry alone cannot establish that a passenger ride actually existed. Validate
   // the original historical rows before projecting identities to today's topology.
   const date = record.occurredOn;
-  const services = record.serviceLineIds.map(id => network.services.find(row => row.id === id));
-  if (services.some(service => !service || !active(service, date))) return { reason: 'path-mapping-required' };
-  // 补录可能因扣除已记区间而拆段；端点需有车站历史，但并不证明当日有人上下车。
-  if (layer === 'advanced' ? !passengerEndpointsAvailable(network, {
-    occurredOn: date, serviceLineIds: record.serviceLineIds, fromStationId: from.stationId, toStationId: to.stationId,
-  }) : ![from.stationId, to.stationId].every(id => network.passengerPeriods.some(row => row.stationId === id))) {
-    return { reason: 'path-mapping-required' };
+  const { rides } = topology;
+  const { serviceLineIds, physicalLineId } = record;
+  for (const id of serviceLineIds) {
+    const service = rides.servicesById.get(id);
+    if (!service || !active(service, date)) return { reason: 'path-mapping-required' };
   }
+  // 补录可能因扣除已记区间而拆段；端点需有车站历史，但并不证明当日有人上下车。
+  const endpointsAvailable = layer === 'advanced' ? passengerEndpointsAvailable(network, {
+    occurredOn: date, serviceLineIds, fromStationId: from.stationId, toStationId: to.stationId,
+  }, rides) : rides.passengerPeriodsByStation.has(from.stationId) && rides.passengerPeriodsByStation.has(to.stationId);
+  if (!endpointsAvailable) return { reason: 'path-mapping-required' };
   const usedServices = new Set();
   let cursor = from.stationId;
-  let lastService = -1;
+  let lastService = 0;
   for (const section of path) {
     const id = section.id;
-    if (!sectionAvailableForRide(section, network, date)) return { reason: 'path-mapping-required' };
-    if (record.physicalLineId && section.lineId !== record.physicalLineId) return { reason: 'path-mapping-required' };
+    if (!sectionAvailableForRide(section, network, date, rides)) return { reason: 'path-mapping-required' };
+    if (physicalLineId && section.lineId !== physicalLineId) return { reason: 'path-mapping-required' };
     if (!touchesStation(section, cursor)) return { reason: 'path-mapping-required' };
     const targets = topology.targetsBySource.get(id);
     if (!targets) return { reason: 'topology-mapping-required' };
     // 以这一次经过旧段时的入口定向，不能用整趟行程的起点或就地反转共享索引。
     targetsByStep.push(targets.length === 2 && section.toStationId === cursor ? [targets[1], targets[0]] : targets);
     cursor = section.fromStationId === cursor ? section.toStationId : section.fromStationId;
-    const available = record.serviceLineIds.map((serviceId, index) => ({ serviceId, index })).filter(({ serviceId, index }) =>
-      index >= lastService && network.memberships.some(row => row.serviceId === serviceId && row.sectionId === id && active(row, date)));
-    if (!record.physicalLineId) {
-      if (!available.length) return { reason: 'path-mapping-required' };
-      const chosen = available[0];
-      usedServices.add(chosen.serviceId);
-      lastService = chosen.index;
+    if (!physicalLineId) {
+      // 直通只能向后接续，仍优先选择从上次位置起第一个有效服务。
+      while (lastService < serviceLineIds.length) {
+        const members = rides.membershipsByServiceSection.get(serviceLineIds[lastService])?.get(id);
+        if (members?.some(row => active(row, date))) break;
+        lastService++;
+      }
+      if (lastService === serviceLineIds.length) return { reason: 'path-mapping-required' };
+      usedServices.add(serviceLineIds[lastService]);
     }
   }
-  if (cursor !== to.stationId || usedServices.size !== new Set(record.serviceLineIds).size) return { reason: 'path-mapping-required' };
-  if (services.length === 1 || record.physicalLineId) {
-    try {
-      const view = buildDateView(network, { onDate: date, fromStationId: from.stationId,
-        toStationId: to.stationId, serviceLineId: record.physicalLineId ? null : services[0].id,
-        // 进阶记录同样按已存有序区间核验，不使用 BFS 最短径路（环线上会误判多径路）。
-        sectionIds: record.sectionIds,
-        ...(record.physicalLineId ? { physicalLineId: record.physicalLineId } : {}) });
-      if (!view.routeAvailable || view.normalSections.length !== record.sectionIds.length ||
-          view.normalSections.some((row, index) => row.id !== record.sectionIds[index])) return { reason: 'path-mapping-required' };
-    } catch (error) {
-      // 对齐失败（需要换乘/分段录入）与径路不一致对应不同的用户动作，分开上报。
-      return { reason: error?.code === 'E_SERVICE_ALIGN' ? 'service-alignment-required' : 'path-mapping-required' };
-    }
+  if (cursor !== to.stationId || usedServices.size !== new Set(serviceLineIds).size) return { reason: 'path-mapping-required' };
+  if (serviceLineIds.length === 1 || physicalLineId) {
+    const reason = pathFailure(network, rides, { onDate: date, fromStationId: from.stationId,
+      toStationId: to.stationId, physicalLineId, serviceLineId: serviceLineIds[0] ?? null, sectionIds: record.sectionIds });
+    if (reason) return { reason };
   }
   for (let index = 1; index < path.length; index += 1) {
     if (!sharesStation(path[index - 1], path[index])) return { reason: 'path-mapping-required' };
@@ -409,5 +455,6 @@ export function mapRecordFacts(input = {}) {
       });
     }
   }
-  return independent({ mappedFacts, pending });
+  // 输出对象和数组全部在这里新建，只从输入取字符串，无需再深拷贝整批区间。
+  return freeze({ mappedFacts, pending });
 }
