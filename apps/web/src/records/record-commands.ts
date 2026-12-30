@@ -6,9 +6,25 @@
  * 无效草稿送进持久化层，也保证组件不复制领域规则。
  */
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
+import { MAX_RECORDS_PER_LAYER } from '../../../../packages/application/records.mjs';
 import type { RideDetails, VehicleDetails, VehicleRef } from '../../../../packages/application/records.mjs';
 
 export type RecordLayer = 'basic' | 'advanced';
+
+const RECORD_COUNT_PATHS = new Set([
+  'facts.basic', 'facts.advanced', 'basicRecords', 'mapping.facts.basic', 'mapping.facts.advanced',
+  '$.records.basic', '$.records.advanced', '$.manifest.counts.basic', '$.manifest.counts.advanced', '$.manifest.counts.total',
+]);
+
+export function recordLimitMessage(error: unknown, operation?: string): string | undefined {
+  if (typeof error !== 'object' || error === null || !('path' in error) || typeof error.path !== 'string'
+    || !RECORD_COUNT_PATHS.has(error.path)) return;
+  // 单条保存请求没有 records 字段，只有超限才会返回整层路径；导入仍需核对错误消息。
+  const saveLimit = (operation === 'save-basic' || operation === 'save-advanced')
+    && (error.path === '$.records.basic' || error.path === '$.records.advanced');
+  if (!saveLimit && !('message' in error && error.message === 'Record count exceeds limit')) return;
+  return `单层记录数超出上限（每层最多 ${MAX_RECORDS_PER_LAYER.toLocaleString('en-US')} 条），本次操作未生效。`;
+}
 
 export interface RecordDraft {
   readonly layer: RecordLayer;

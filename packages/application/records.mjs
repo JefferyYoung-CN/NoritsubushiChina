@@ -6,6 +6,7 @@ import { mapRecordFacts } from './topology-mapping.mjs';
 const VEHICLE_REF_IDS = ['modelId', 'trainId', 'carId'];
 const CLOCK_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const FARE_AMOUNT = /^(?:0|[1-9]\d{0,9})(?:\.\d{1,2})?$/;
+export const MAX_RECORDS_PER_LAYER = 50000;
 export const FARE_CURRENCIES = Object.freeze(['CNY', 'HKD', 'MOP']);
 
 export const RIDE_DETAIL_KEYS = Object.freeze([
@@ -111,10 +112,16 @@ export function decodeRecord(value, path = 'record', layer = null) {
   return independent(record);
 }
 
+function recordLayer(value, path) {
+  requireValue(Array.isArray(value), 'E_FORMAT', path, 'Expected an array');
+  requireValue(value.length <= MAX_RECORDS_PER_LAYER, 'E_FORMAT', path, 'Record count exceeds limit');
+  return value;
+}
+
 export function decodeFacts(value) {
   fields(value, ['basic', 'advanced'], [], 'facts');
   const facts = Object.fromEntries(['basic', 'advanced'].map(layer => [layer,
-    array(value[layer], `facts.${layer}`, 10000).map((row, index) => decodeRecord(row, `facts.${layer}[${index}]`, layer))]));
+    recordLayer(value[layer], `facts.${layer}`).map((row, index) => decodeRecord(row, `facts.${layer}[${index}]`, layer))]));
   requireValue(facts.advanced.every(row => !row.physicalLineId), 'E_FORMAT', 'facts.advanced', 'Advanced records require service paths');
   unique([...facts.basic, ...facts.advanced], row => row.id, 'facts.id');
   // 基础记录之间不再要求物理区间唯一：保存由 add 按未记录部分拆分保证，
@@ -164,7 +171,7 @@ function basicCoverage(view, records, reviewed) {
 export function planBasicSplit(view, basicRecords, reviewed) {
   requireValue(view && typeof view === 'object' && typeof view.fromStationId === 'string' &&
     Array.isArray(view.normalSections), 'E_PATH', 'view', 'A station chain view is required');
-  array(basicRecords, 'basicRecords', 10000);
+  recordLayer(basicRecords, 'basicRecords');
   const covered = basicCoverage(view, basicRecords, reviewed);
   const stations = [view.fromStationId];
   for (const [index, section] of view.normalSections.entries()) {

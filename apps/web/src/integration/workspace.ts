@@ -15,7 +15,7 @@ import { createIdbBackend } from '../../../../packages/application/idb-storage.m
 import { createRecordApplication } from '../../../../packages/application/records.mjs';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 import type { BasicSavePlan, RecordMetadata } from '../../../../packages/application/records.mjs';
-import type { RecordSummaryInput } from '../records/record-commands';
+import { recordLimitMessage, type RecordSummaryInput } from '../records/record-commands';
 import type { LastSave } from '../records/save-plan';
 import type { CalculationState } from '../stats/calculation';
 import { createMappedCompute, EMPTY_REVIEWED } from './completion';
@@ -57,12 +57,12 @@ const STORAGE_OUTCOME: Readonly<Record<WorkspaceOperation, string>> = Object.fre
  * 因此按错误码给出稳定的中文文案；未识别的错误才回落到原始 message/兜底文案。
  */
 export function failureMessage(code: string | undefined, error: unknown, fallback: string,
-  operation: WorkspaceOperation = 'save-basic'): string {
+  operation?: WorkspaceOperation): string {
   switch (code) {
     case 'E_STORAGE':
       return operation === 'open'
         ? '无法打开本地存储；请检查浏览器是否允许本页使用 IndexedDB 后重试。'
-        : `本地存储写入失败，${STORAGE_OUTCOME[operation]}；请检查浏览器存储空间后重试。`;
+        : `本地存储写入失败，${STORAGE_OUTCOME[operation ?? 'save-basic']}；请检查浏览器存储空间后重试。`;
     case 'E_ABORT':
       // 重算的 E_ABORT 来自输入变化（代数围栏），不是用户取消，笼统说「操作已取消」会误导。
       return operation === 'calculate'
@@ -71,7 +71,7 @@ export function failureMessage(code: string | undefined, error: unknown, fallbac
     case 'E_CONFLICT': return '数据已被其他写入修改，本次操作未生效；请刷新后重试。';
     case 'E_DUPLICATE': return '记录编号重复，本次操作未生效；请重试。';
     case 'E_REFERENCE': return '引用的数据已不存在，本次操作未生效；请刷新后重试。';
-    case 'E_FORMAT': return '数据格式不合法，本次操作未生效。';
+    case 'E_FORMAT': return recordLimitMessage(error, operation) ?? '数据格式不合法，本次操作未生效。';
     case 'E_TOO_LARGE': return '数据或备份超出大小上限，本次操作未生效。';
     case 'E_CHECKSUM': return '文件校验和不符，可能已损坏或被修改，本次操作未生效。';
     case 'E_SCHEMA': return '文件格式或版本不受支持，本次操作未生效。';

@@ -4,6 +4,7 @@ import type { StoragePort, StorageState } from './idb-storage.mjs';
 export const BACKUP_VERSION: string;
 export const REPLACEMENT_WARNING: string;
 export const PLAINTEXT_WARNING: string;
+export const MAX_LAYER: typeof import('./records.mjs').MAX_RECORDS_PER_LAYER;
 export const MAX_BACKUP_BYTES: number;
 export const MAX_RECORD_BYTES: number;
 export const MAX_LEGACY_BACKUP_BYTES: number;

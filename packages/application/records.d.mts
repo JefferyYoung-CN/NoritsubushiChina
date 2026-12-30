@@ -2,6 +2,7 @@ import type { DateView } from './date-view.mjs';
 import type { TransitNetwork } from './reader.mjs';
 import type { MappingFactRecord, ReviewedMapping } from './topology-mapping.mjs';
 import type { StoragePort, StorageState } from './idb-storage.mjs';
+export const MAX_RECORDS_PER_LAYER: 50000;
 export type RecordLayer = 'basic' | 'advanced';
 export interface VehicleDetails {
   readonly model: string;

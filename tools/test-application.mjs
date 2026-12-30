@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 // workspace. Grow this suite by adding demo-compatible tests, never by
 // weakening an assertion.
 const EXPECTED_TEST_FILES = 7;
-const EXPECTED_TESTS = 51;
+const EXPECTED_TESTS = 53;
 
 const directory = new URL('../packages/application/test/', import.meta.url);
 const tests = readdirSync(directory).filter(name => name.endsWith('.test.mjs')).sort();

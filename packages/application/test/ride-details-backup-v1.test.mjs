@@ -2,11 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   encodeBackup, decodeBackup, parseBackupPackageV1, convertLegacyBackup,
-  prepareImport, finishImport, BACKUP_VERSION, PLAINTEXT_WARNING,
+  prepareImport, finishImport, BACKUP_VERSION, MAX_BACKUP_BYTES, MAX_LAYER, PLAINTEXT_WARNING,
 } from '../backup.mjs';
 import { calculateCompletion } from '../completion.mjs';
 import { buildDateView } from '../date-view.mjs';
-import { createRecordApplication, decodeFacts } from '../records.mjs';
+import { createRecordApplication, decodeFacts, MAX_RECORDS_PER_LAYER, planBasicSplit } from '../records.mjs';
+import { mapRecordFacts } from '../topology-mapping.mjs';
 import { canonical, sha256 } from '../validation.mjs';
 import { errorCode } from '../testing/fixtures.mjs';
 import fs from 'node:fs/promises';
@@ -190,7 +191,7 @@ test('mixed cross-line, loop, vehicleDetails, vehicleRef, 15 rideDetails and bas
   assert.deepEqual(calculateCompletion(port.read().facts, network, loopDate), calculateCompletion(facts, network, loopDate));
 });
 
-test('parseBackupPackageV1 strictly enforces R1-R13 and rejects legacy v5, >64KiB records and >20MiB backups', async () => {
+test('parseBackupPackageV1 strictly enforces R1-R13 and rejects legacy v5, >64KiB records and >50MiB backups', async () => {
   const { app, port, view } = await setup();
   await app.add(view, { id: 'r1', layer: 'advanced' });
   const baseFacts = port.read().facts;
@@ -209,8 +210,47 @@ test('parseBackupPackageV1 strictly enforces R1-R13 and rejects legacy v5, >64Ki
     parseBackupPackageV1(await signedV1({ ...m, counts: { basic: 99, advanced: 0, total: 99 } }, { basic: [], advanced: 'not-an-array' })),
     err => err?.code === 'E_FORMAT' && err?.path === '$.records.advanced',
   );
-  const oversized = `{"manifest":{"formatVersion":"backup-package.v1"},"records":{"basic":[],"advanced":[]}}${' '.repeat(20 * 1024 * 1024)}`;
+  assert.equal(MAX_BACKUP_BYTES, 50 * 1024 * 1024);
+  const oversized = JSON.stringify(ok).padEnd(MAX_BACKUP_BYTES + 1);
   await assert.rejects(parseBackupPackageV1(oversized), errorCode('E_TOO_LARGE'));
+});
+
+test('10,001 records in one layer decode, map and round-trip through backup-package.v1', async () => {
+  const { network, view } = await setup();
+  const row = chainInput(view);
+  const advanced = Array.from({ length: 10001 }, (_, i) => ({ ...row, id: String(i) }));
+  const facts = decodeFacts({ basic: [], advanced });
+  assert.equal(facts.advanced.length, advanced.length);
+  const mapped = mapRecordFacts({ facts, network, onDate: view.onDate });
+  assert.equal(mapped.mappedFacts.length, advanced.length);
+  const parsed = await parseBackupPackageV1(await encodeBackup(facts));
+  assert.equal(parsed.manifest.counts.advanced, advanced.length);
+  assert.equal(parsed.records.advanced.length, advanced.length);
+  assert.deepEqual(parsed.records.advanced.at(-1), advanced.at(-1));
+});
+
+test('record limits reject 50,001 per layer and 100,001 total at the exact boundary path', async () => {
+  const { network, view } = await setup();
+  assert.equal(MAX_RECORDS_PER_LAYER, 50000);
+  assert.equal(MAX_LAYER, MAX_RECORDS_PER_LAYER);
+  const overflow = Array(MAX_LAYER + 1).fill(null);
+  const limit = path => ({ code: 'E_FORMAT', path, message: 'Record count exceeds limit' });
+  assert.equal(planBasicSplit(view, Array(MAX_LAYER).fill({ sectionIds: [] })).covered, 0);
+  assert.throws(() => planBasicSplit(view, overflow), limit('basicRecords'));
+  const empty = { basic: [], advanced: [] };
+  const { checksum, ...manifest } = JSON.parse(await incoming(empty)).manifest;
+  for (const layer of ['basic', 'advanced']) {
+    const facts = { ...empty, [layer]: overflow };
+    assert.throws(() => decodeFacts(facts), limit(`facts.${layer}`));
+    assert.throws(() => mapRecordFacts({ facts, network, onDate: view.onDate }), limit(`mapping.facts.${layer}`));
+    await assert.rejects(encodeBackup(facts), limit(`facts.${layer}`));
+    const counts = { ...manifest.counts, [layer]: overflow.length, total: overflow.length };
+    await assert.rejects(parseBackupPackageV1(await signedV1({ ...manifest, counts }, empty)), limit(`$.manifest.counts.${layer}`));
+    // 清单合法且摘要匹配，才能单独验证 records 数组的上限。
+    await assert.rejects(parseBackupPackageV1(await signedV1(manifest, facts)), limit(`$.records.${layer}`));
+  }
+  const counts = { basic: MAX_LAYER, advanced: MAX_LAYER, total: MAX_LAYER * 2 + 1 };
+  await assert.rejects(parseBackupPackageV1(await signedV1({ ...manifest, counts }, empty)), limit('$.manifest.counts.total'));
 });
 
 test('convertLegacyBackup losslessly upgrades v1-v5 into backup-package.v1 and rejects tampered or >5MiB legacy inputs', async () => {

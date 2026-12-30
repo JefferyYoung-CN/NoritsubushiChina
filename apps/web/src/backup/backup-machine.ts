@@ -6,6 +6,8 @@
  * `finishImport` 完成，失败不会被吞掉。
  */
 
+import { recordLimitMessage } from '../records/record-commands';
+
 export type BackupPhase =
   | 'idle'
   | 'exporting'
@@ -138,7 +140,7 @@ export function describeBackupFailure(error: unknown): BackupFailure {
       return { code, message: '备份文件格式或版本不受支持，可能来自更新版本的程序；已整份拒绝，现有记录未改变。请先保留这份新版备份，升级到对应版本后再导入；如需回退，也请保留新版备份与本地数据副本。', retryable: false };
     case 'E_FORMAT':
       // 底层（packages/application/backup.mjs）的 E_FORMAT 文案是英文，拼进界面会造成中英混排；这里固定中文。
-      return { code, message: '备份内容无效；已整份拒绝。', retryable: false };
+      return { code, message: recordLimitMessage(error) ?? '备份内容无效；已整份拒绝。', retryable: false };
     case 'E_TOO_LARGE':
       return { code, message: '备份文件或单条记录超出体积上限，已整份拒绝；现有记录未改变。', retryable: false };
     case 'E_DATE':

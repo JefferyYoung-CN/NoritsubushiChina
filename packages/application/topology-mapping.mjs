@@ -38,6 +38,7 @@
 import { active, array, day, fields, freeze, independent, object, requireValue, text } from './validation.mjs';
 import { buildDateView, closureForSection, passengerEndpointsAvailable, sectionAvailableForRide } from './date-view.mjs';
 import { indexSectionMappings, stationInsertions } from './station-insertion.mjs';
+import { MAX_RECORDS_PER_LAYER } from './records.mjs';
 
 /**
  * 五类待处理原因：不是错误码，不计入统计结果。
@@ -339,7 +340,9 @@ export function mapRecordFacts(input = {}) {
   const identities = new Set();
   const records = [];
   for (const layer of LAYERS) {
-    const rows = array(facts[layer] ?? [], `mapping.facts.${layer}`, 10000);
+    const rows = facts[layer] ?? [];
+    requireValue(Array.isArray(rows), 'E_FORMAT', `mapping.facts.${layer}`, 'Expected an array');
+    requireValue(rows.length <= MAX_RECORDS_PER_LAYER, 'E_FORMAT', `mapping.facts.${layer}`, 'Record count exceeds limit');
     for (const [index, row] of rows.entries()) {
       const path = `mapping.facts.${layer}[${index}]`;
       const record = decodeRecord(row, path, layer);

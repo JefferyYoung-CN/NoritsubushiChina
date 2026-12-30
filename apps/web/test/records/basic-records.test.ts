@@ -403,6 +403,64 @@ describe('已保存记录排序控件', () => {
   });
 });
 
+describe('已保存记录分页', () => {
+  const rows = Array.from({ length: 120 }, (_, i) => ({ ...fact(), id: String(i + 1), note: `第${i + 1}笔` }));
+  const pager = 'nav[aria-label="记录分页"]';
+
+  test('全量排序后只摘要和渲染当前页，切层、切换排序字段或方向回第一页', async () => {
+    const wrapper = renderSaved();
+    expect(wrapper.find(pager).exists()).toBe(false);
+    let readFirst = false;
+    const first = { ...rows[0], get sectionIds() { readFirst = true; return ['sAB']; } };
+    await wrapper.setProps({ facts: { basic: rows.slice(0, 51), advanced: [first, ...rows.slice(1)] } });
+    const bar = wrapper.get(pager);
+    const [previous, next] = bar.findAll('button');
+    expect(wrapper.get('.count').text()).toBe('已保存（120 条）');
+    expect(bar.get('[role="status"]').text()).toBe('第 1 / 3 页，共 120 条');
+    expect(previous.attributes('disabled')).toBeDefined();
+    expect(notes(wrapper)).toEqual(rows.slice(70).reverse().map(row => row.note));
+    expect(readFirst).toBe(false);
+    await next.trigger('click');
+    expect(bar.text()).toContain('第 2 / 3 页');
+    expect(notes(wrapper)).toEqual(rows.slice(20, 70).reverse().map(row => row.note));
+    expect(readFirst).toBe(false);
+    await next.trigger('click');
+    expect(bar.text()).toContain('第 3 / 3 页');
+    expect(notes(wrapper)).toEqual(rows.slice(0, 20).reverse().map(row => row.note));
+    expect(readFirst).toBe(true);
+    expect(next.attributes('disabled')).toBeDefined();
+    await previous.trigger('click');
+    expect(bar.text()).toContain('第 2 / 3 页');
+    await wrapper.findAll('.layers button')[1].trigger('click');
+    expect(bar.text()).toContain('第 1 / 2 页，共 51 条');
+    await next.trigger('click');
+    await wrapper.findAll('.sort-options button')[1].trigger('click');
+    expect(bar.text()).toContain('第 1 / 2 页');
+    await next.trigger('click');
+    await wrapper.get('.sort-controls > button').trigger('click');
+    expect(bar.text()).toContain('第 1 / 2 页');
+    expect(notes(wrapper)[0]).toBe('第1笔');
+  });
+
+  test('删除末页唯一记录后回到上一页，剩 50 条时隐藏分页栏', async () => {
+    const wrapper = renderSaved();
+    await wrapper.setProps({ facts: { basic: [], advanced: rows.slice(0, 101) } });
+    const next = wrapper.get(pager).findAll('button')[1];
+    await next.trigger('click');
+    await next.trigger('click');
+    expect(notes(wrapper)).toEqual(['第1笔']);
+    await wrapper.get('button[aria-label^="删除 "]').trigger('click');
+    await wrapper.get('.confirm button').trigger('click');
+    expect(wrapper.emitted('remove')).toEqual([['advanced', '1']]);
+    await wrapper.setProps({ facts: { basic: [], advanced: rows.slice(1, 101) } });
+    expect(wrapper.get(pager).text()).toContain('第 2 / 2 页，共 100 条');
+    expect(wrapper.findAll('.list > li')).toHaveLength(50);
+    await wrapper.setProps({ facts: { basic: [], advanced: rows.slice(1, 51) } });
+    expect(wrapper.find(pager).exists()).toBe(false);
+    expect(wrapper.findAll('.list > li')).toHaveLength(50);
+  });
+});
+
 describe('实际保存方式提示', () => {
   test.each([false, true])('inCloud=%s 显示对应保存位置', (inCloud) => {
     expect(renderSaved({ inCloud }).get('.section-lead').text()).toBe(inCloud

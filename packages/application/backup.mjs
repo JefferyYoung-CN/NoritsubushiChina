@@ -1,14 +1,14 @@
 import { BoundaryError, canonical, day, fields, independent, requireValue, sha256, text } from './validation.mjs';
-import { decodeFacts, decodeRecord, FARE_CURRENCIES, RIDE_DETAIL_KEYS } from './records.mjs';
+import { decodeFacts, decodeRecord, FARE_CURRENCIES, MAX_RECORDS_PER_LAYER, RIDE_DETAIL_KEYS } from './records.mjs';
 
 export const BACKUP_VERSION = 'backup-package.v1';
 export const REPLACEMENT_WARNING = '导入备份将清空目前设备上保存的全部记录';
 export const PLAINTEXT_WARNING = '文件为明文，请妥善保管';
-export const MAX_BACKUP_BYTES = 20 * 1024 * 1024;
+export const MAX_BACKUP_BYTES = 50 * 1024 * 1024;
 export const MAX_RECORD_BYTES = 64 * 1024;
 export const MAX_LEGACY_BACKUP_BYTES = 5 * 1024 * 1024;
 
-const MAX_LAYER = 10000;
+export const MAX_LAYER = MAX_RECORDS_PER_LAYER;
 const RECORD_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const RFC3339_UTC = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?Z$/;
 const CLOCK_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -185,7 +185,8 @@ async function parseBackupPackageObject(payload) {
   for (const key of ['basic', 'advanced', 'total']) {
     const count = manifest.counts[key];
     const maximum = key === 'total' ? MAX_LAYER * 2 : MAX_LAYER;
-    requireValue(Number.isInteger(count) && count >= 0 && count <= maximum, 'E_FORMAT', `$.manifest.counts.${key}`, 'Invalid count');
+    requireValue(Number.isInteger(count) && count >= 0, 'E_FORMAT', `$.manifest.counts.${key}`, 'Invalid count');
+    requireValue(count <= maximum, 'E_FORMAT', `$.manifest.counts.${key}`, 'Record count exceeds limit');
   }
   requireValue(manifest.counts.total === manifest.counts.basic + manifest.counts.advanced, 'E_FORMAT', '$.manifest.counts.total', 'Total count mismatch');
   requireValue(typeof manifest.checksum === 'string' && /^[0-9a-f]{64}$/.test(manifest.checksum), 'E_FORMAT', '$.manifest.checksum', 'Invalid checksum format');
@@ -197,7 +198,8 @@ async function parseBackupPackageObject(payload) {
   requireValue(layers.length === 2 && layers[0] === 'advanced' && layers[1] === 'basic', 'E_FORMAT', '$.records', 'Expected basic and advanced arrays');
   // 规则按 R1–R13 顺序执行（R8 先于 R9）：先校验两层 records 数组与条数上限，再核对 manifest.counts。
   for (const layer of ['basic', 'advanced']) {
-    requireValue(Array.isArray(rawRecords[layer]) && rawRecords[layer].length <= MAX_LAYER, 'E_FORMAT', `$.records.${layer}`, 'Expected bounded record array');
+    requireValue(Array.isArray(rawRecords[layer]), 'E_FORMAT', `$.records.${layer}`, 'Expected a record array');
+    requireValue(rawRecords[layer].length <= MAX_LAYER, 'E_FORMAT', `$.records.${layer}`, 'Record count exceeds limit');
   }
   for (const layer of ['basic', 'advanced']) {
     requireValue(manifest.counts[layer] === rawRecords[layer].length, 'E_FORMAT', `$.manifest.counts.${layer}`, 'Count does not match records length');
@@ -266,7 +268,7 @@ export async function encodeBackup(facts, exportedOn) {
   };
   const checksum = await sha256(canonical({ manifest: manifestRest, records: decoded }));
   const result = canonical({ manifest: { ...manifestRest, checksum }, records: decoded });
-  requireValue(utf8Bytes(result) <= MAX_BACKUP_BYTES, 'E_TOO_LARGE', '$', 'Backup exceeds 20 MiB limit');
+  requireValue(utf8Bytes(result) <= MAX_BACKUP_BYTES, 'E_TOO_LARGE', '$', 'Backup exceeds 50 MiB limit');
   return result;
 }
 

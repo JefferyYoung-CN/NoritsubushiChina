@@ -2,6 +2,9 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { failureMessage } from '../src/integration/workspace';
+import { describeBackupFailure } from '../src/backup/backup-machine';
+import { decodeFacts } from '../../../packages/application/records.mjs';
+import { ApiClientError } from '../src/cloud/api-client';
 import { describeCalculation } from '../src/stats/calculation';
 import StatsPanel from '../src/stats/StatsPanel.vue';
 import RecordsPanel from '../src/records/RecordsPanel.vue';
@@ -50,6 +53,41 @@ describe('keyboard focus indication', () => {
 });
 
 describe('storage error mapping', () => {
+  test('每层超限在工作区和备份预览显示明确上限', () => {
+    const message = '单层记录数超出上限（每层最多 50,000 条），本次操作未生效。';
+    for (const path of [
+      'facts.basic', 'facts.advanced', 'basicRecords', 'mapping.facts.basic', 'mapping.facts.advanced',
+      '$.records.basic', '$.records.advanced', '$.manifest.counts.basic', '$.manifest.counts.advanced', '$.manifest.counts.total',
+    ]) {
+      const error = new ApiClientError('Record count exceeds limit', 'E_FORMAT', 400, path, 'test');
+      expect(failureMessage(error.code, error, '兜底')).toBe(message);
+      expect(describeBackupFailure(error).message).toBe(message);
+    }
+    const decodeMessage = (advanced: unknown) => {
+      try { decodeFacts({ basic: [], advanced }); }
+      catch (error) { return failureMessage('E_FORMAT', error, '兜底'); }
+      throw new Error('应拒绝无效记录层');
+    };
+    expect(decodeMessage(Array(50001))).toBe(message);
+    expect(decodeMessage('非数组')).toBe('数据格式不合法，本次操作未生效。');
+  });
+  test('云端保存可凭整层路径识别超限，导入时同一格式错误不误报', () => {
+    const error = new ApiClientError('请求格式不正确', 'E_FORMAT', 400, '$.records.advanced', 'req-1');
+    expect(failureMessage(error.code, error, '兜底', 'save-advanced')).toBe('单层记录数超出上限（每层最多 50,000 条），本次操作未生效。');
+    expect(failureMessage(error.code, error, '兜底', 'import')).toBe('数据格式不合法，本次操作未生效。');
+  });
+  test('字段缺失、计数无效或不符、单条记录超限不误报为单层超限', () => {
+    for (const [path, message] of [
+      ['facts.basic', 'Missing or unsupported fields'], ['basicRecords', 'Expected a bounded array'],
+      ['$.records.advanced', 'Expected a record array'], ['$.manifest.counts.basic', 'Invalid count'],
+      ['$.manifest.counts.advanced', 'Count does not match records length'], ['$.manifest.counts.total', 'Total count mismatch'],
+      ['facts.basic[0].sectionIds', 'Record count exceeds limit'],
+    ]) {
+      const error = Object.assign(new Error(message), { code: 'E_FORMAT', path });
+      expect(failureMessage(error.code, error, '兜底')).toBe('数据格式不合法，本次操作未生效。');
+      expect(describeBackupFailure(error).message).toBe('备份内容无效；已整份拒绝。');
+    }
+  });
   test('quota exhaustion becomes a Chinese E_STORAGE message, raw English never leaks', () => {
     const error = Object.assign(new Error('IndexedDB transaction failed: The quota has been exceeded.'), { code: 'E_STORAGE' });
     const message = failureMessage('E_STORAGE', error, '兜底');

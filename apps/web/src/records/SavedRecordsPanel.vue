@@ -144,9 +144,11 @@ function rowKey(record: { layer: RecordLayer; id: string }): string {
 }
 function trackDelete(record: { layer: RecordLayer; id: string }, element: unknown): void {
   if (element instanceof HTMLButtonElement) deleteButtons.set(rowKey(record), element);
+  else deleteButtons.delete(rowKey(record));
 }
 function trackEdit(record: { layer: RecordLayer; id: string }, element: unknown): void {
   if (element instanceof HTMLButtonElement) editButtons.set(rowKey(record), element);
+  else editButtons.delete(rowKey(record));
 }
 async function restoreFocus(record: { layer: RecordLayer; id: string }): Promise<void> {
   await nextTick();
@@ -160,10 +162,20 @@ async function focusEditButton(record: { layer: RecordLayer; id: string }): Prom
   if (button?.isConnected) button.focus();
   else section.value?.focus();
 }
-const records = computed(() => summarizeRecords({
-  basic: layer.value === 'basic' ? sortRecords(props.facts.basic, sortBy.value, sortDir.value) : [],
-  advanced: layer.value === 'advanced' ? sortRecords(props.facts.advanced, sortBy.value, sortDir.value) : [],
-}, props.network));
+const PAGE_SIZE = 50;
+const page = ref(1);
+const sorted = computed(() => sortRecords(props.facts[layer.value], sortBy.value, sortDir.value));
+const pageCount = computed(() => Math.max(1, Math.ceil(sorted.value.length / PAGE_SIZE)));
+watch([layer, sortBy, sortDir], () => { page.value = 1; });
+watch(pageCount, count => { page.value = Math.min(page.value, count); });
+const records = computed(() => {
+  const start = (page.value - 1) * PAGE_SIZE;
+  const rows = sorted.value.slice(start, start + PAGE_SIZE);
+  return summarizeRecords({
+    basic: layer.value === 'basic' ? rows : [],
+    advanced: layer.value === 'advanced' ? rows : [],
+  }, props.network);
+});
 watch(layer, () => { deleteTarget.value = null; editing.value = null; editError.value = null; savedNotice.value = null; });
 watch(() => props.editFeedback, (feedback) => {
   if (!feedback) {
@@ -233,7 +245,12 @@ async function confirmDelete(): Promise<void> {
       <button type="button" class="quiet" :disabled="busy" :aria-label="`当前${sortDir === 'desc' ? '降序，切换为升序' : '升序，切换为降序'}`"
         @click="sortDir = sortDir === 'desc' ? 'asc' : 'desc'">{{ sortDir === 'desc' ? '降序 ↓' : '升序 ↑' }}</button>
     </div>
-    <h3 class="count">已保存（{{ records.length }} 条）</h3>
+    <h3 class="count">已保存（{{ sorted.length }} 条）</h3>
+    <nav v-if="pageCount > 1" class="pagination" aria-label="记录分页">
+      <button type="button" class="quiet" :disabled="busy || page === 1" @click="page--">上一页</button>
+      <span role="status">第 {{ page }} / {{ pageCount }} 页，共 {{ sorted.length }} 条</span>
+      <button type="button" class="quiet" :disabled="busy || page === pageCount" @click="page++">下一页</button>
+    </nav>
     <p v-if="records.length === 0" class="empty">当前类型尚无记录。可以到「乘车记录」或「补录」保存一次乘车。</p>
     <ul v-else class="list">
       <li
@@ -321,8 +338,8 @@ async function confirmDelete(): Promise<void> {
 .records { display: grid; gap: .9rem; min-width: 0; }
 h2, h3 { margin: 0; }
 .count { font-size: .88rem; color: var(--ink-3); font-weight: 600; }
-.sort-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-.sort-controls > button { min-height: 38px; padding: .3rem .75rem; }
+.sort-controls, .pagination { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.sort-controls > button, .pagination > button { min-height: 38px; padding: .3rem .75rem; }
 :is(.layers, .sort-options) {
   display: inline-flex; gap: .25rem; padding: .22rem;
   background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-1); width: fit-content;
