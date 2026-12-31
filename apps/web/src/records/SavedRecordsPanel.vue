@@ -38,7 +38,7 @@ const emit = defineEmits<{
 }>();
 /** 查看记录页默认展示乘车记录；补录（原基础记录）仍在同一页，只是不再是默认层。 */
 const layer = ref<RecordLayer>('advanced');
-const sortBy = ref<RecordSortBy>('rideTime');
+const sortBy = ref<RecordSortBy>('recordedOrder');
 const sortDir = ref<RecordSortDir>('desc');
 /** 乘车记录的路径细节按记录展开，默认收起，避免长列表一次铺满。 */
 const expanded = ref<ReadonlySet<string>>(new Set());
@@ -414,11 +414,16 @@ input { width: 100%; min-width: 0; min-height: 44px; padding: 0 .75rem; }
 }
 .confirm p { flex-basis: 100%; margin: 0; color: var(--danger); font-size: .86rem; font-weight: 550; }
 .edit-form {
-  display: grid; gap: .7rem; padding: .95rem 1rem;
+  display: grid; min-width: 0; gap: .5rem; padding: .6rem;
   background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-1);
 }
 .edit-form label { display: grid; gap: .25rem; }
-.edit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .65rem; }
+.edit-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .65rem;
+  position: sticky; bottom: 0; z-index: 1;
+  padding-block: .5rem; background: var(--surface-2); border-top: 1px solid var(--line-strong);
+}
+.edit-actions button { min-height: 44px; }
 .edit-feedback { margin: 0; padding: .45rem .7rem; border-radius: var(--radius-1); font-size: .86rem; font-weight: 600; overflow-wrap: anywhere; }
 .edit-feedback.is-error { color: var(--danger); background: var(--danger-soft); border: 1px solid var(--danger-border); border-left: 4px solid var(--danger); }
 button { cursor: pointer; }

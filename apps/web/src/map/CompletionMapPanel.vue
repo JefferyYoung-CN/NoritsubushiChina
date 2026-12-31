@@ -5,6 +5,7 @@ import type { CompletionResult } from '../../../../packages/application/completi
 import type { CalculationView } from '../stats/calculation';
 import DateField from '../components/DateField.vue';
 import TransitMap from './TransitMap.vue';
+import type { StationVisibility } from './station-density';
 import { buildCompletionMapData, type CompletionMapScope } from './completion-map-model';
 import { exportCompletionMapPng, MAP_EXPORT_PRESETS, type ExportMapPngInput, type MapExportPresetId } from './export-map-png';
 
@@ -24,10 +25,25 @@ const scope = reactive<{ -readonly [K in keyof CompletionMapScope]: CompletionMa
 });
 const completionReady = computed(() => !props.snapshotError && props.calculation.kind === 'ready' && props.derived !== null);
 const data = computed(() => buildCompletionMapData({ ...props, scope, completionReady: completionReady.value }));
+// 缩小或平移到拥挤区域时只收起图层，保留用户在本次浏览中的选择。
+const wantsStations = ref(false);
+const stationVisibility = ref<StationVisibility>({ viewport: 'empty', fullMapClear: false });
+const showStations = computed({
+  get: () => wantsStations.value && stationVisibility.value.viewport === 'clear',
+  set: (checked: boolean) => { wantsStations.value = checked; },
+});
+const selectedStationId = ref<string | null>(null);
+const selectedStation = computed(() => showStations.value
+  ? data.value.stations.find(station => station.id === selectedStationId.value) : undefined);
+watch(showStations, visible => { if (!visible) selectedStationId.value = null; });
+const firstCompletedOn = computed(() => selectedStation.value?.completion === 'visited'
+  ? props.derived?.stations.find(row => row.stationId === selectedStationId.value)?.firstCompletedOn : undefined);
 watch(() => data.value.lineOptions, options => {
   if (scope.lineId !== 'all' && !options.some(row => row.id === scope.lineId)) scope.lineId = 'all';
 });
 const km = (metres: number) => (metres / 1000).toFixed(1);
+const stationPercent = computed(() => data.value.summary.totalStations > 0
+  ? (data.value.summary.visitedStations / data.value.summary.totalStations * 100).toFixed(1) : null);
 const layerNames = { overall: '总体', advanced: '仅乘车记录', basic: '仅补录' };
 const notice = computed(() => props.snapshotError || (props.calculation.kind === 'ready'
   ? '统计未就绪，请重新计算。' : props.calculation.message || '统计未就绪，请重新计算。'));
@@ -51,7 +67,8 @@ async function exportPoster() {
   closePreview();
   try {
     const result = await (props.exportPng ?? exportCompletionMapPng)({
-      network: props.network, onDate: props.onDate, showStations: false,
+      network: props.network, onDate: props.onDate,
+      showStations: wantsStations.value && stationVisibility.value.fullMapClear,
       scopeLabel: [layerNames[scope.layer], data.value.cityOptions.find(row => row.id === scope.cityId)?.name ?? '全部城市',
         data.value.lineOptions.find(row => row.id === scope.lineId)?.name ?? '全部线路'].join(' · '),
       includeRetired: scope.includeRetired, stations: data.value.stations, sections: data.value.sections,
@@ -96,6 +113,16 @@ onUnmounted(() => { disposed = true; closePreview(); });
         <input id="map-retired" v-model="scope.includeRetired" type="checkbox" />
         <span>包含废线</span>
       </label>
+      <div class="station-toggle">
+        <small v-if="stationVisibility.viewport !== 'clear'" id="map-stations-hint">
+          {{ stationVisibility.viewport === 'crowded' ? '放大地图后可显示车站' : '当前视野内无车站' }}
+        </small>
+        <label class="filter-check" for="map-stations">
+          <input id="map-stations" v-model="showStations" type="checkbox" :disabled="stationVisibility.viewport !== 'clear'"
+            :aria-describedby="stationVisibility.viewport !== 'clear' ? 'map-stations-hint' : undefined" />
+          <span>显示车站</span>
+        </label>
+      </div>
     </div>
 
     <div v-if="!completionReady" class="map-banner" :class="{ 'is-error': !!(snapshotError || calculation.kind === 'failed') }"
@@ -115,15 +142,34 @@ onUnmounted(() => { disposed = true; closePreview(); });
         <dd>{{ completionReady ? data.summary.completedSections : '—' }} / {{ data.summary.totalSections }}</dd>
       </div>
       <div class="summary-tile">
-        <dt>真实线形覆盖段数</dt>
-        <dd>{{ data.summary.trackSectionCount }} / {{ data.summary.totalSections }}</dd>
+        <dt>已乘降车站 / 总车站</dt>
+        <dd v-if="!completionReady">—</dd>
+        <dd v-else-if="data.summary.stationCompletionApplicable">
+          {{ data.summary.visitedStations }} / {{ data.summary.totalStations }}（{{ stationPercent === null ? '—' : stationPercent + '%' }}）
+        </dd>
+        <dd v-else>—（补录不计完站）</dd>
       </div>
     </dl>
 
     <TransitMap :network="network" :on-date="onDate" :stations="data.stations" :sections="data.sections"
-      :section-geometry="sectionGeometry" :include-retired="scope.includeRetired" :show-stations="false"
+      :section-geometry="sectionGeometry" :include-retired="scope.includeRetired" :show-stations="showStations"
       :show-completion-legend="completionReady"
+      :show-station-completion-legend="showStations && completionReady && data.summary.stationCompletionApplicable"
+      :selected-station-id="selectedStationId" @select="selectedStationId = $event"
+      @station-visibility="stationVisibility = $event" @selection-hidden="selectedStationId = null"
       :source-kind="sourceKind" :width="1120" :height="680" />
+
+    <div v-if="selectedStation" class="map-station-detail" role="status">
+      <strong>{{ selectedStation.name }}</strong>
+      <span v-if="!data.summary.stationCompletionApplicable">补录不计完站</span>
+      <span v-else-if="!completionReady">统计未就绪</span>
+      <template v-else-if="selectedStation.completion === 'visited'">
+        <span>已乘降</span>
+        <span>首次乘降日期 <time :datetime="firstCompletedOn">{{ firstCompletedOn }}</time></span>
+      </template>
+      <span v-else>未乘降</span>
+      <button type="button" class="small" aria-label="关闭车站详情" @click="selectedStationId = null">关闭</button>
+    </div>
 
     <section aria-label="导出完乘地图海报" class="map-export">
       <div class="map-export__head">
@@ -179,6 +225,15 @@ onUnmounted(() => { disposed = true; closePreview(); });
   font-size: .88rem; font-weight: 550; color: var(--ink); cursor: pointer; white-space: nowrap;
 }
 .filter-check input { width: 1rem; height: 1rem; margin: 0; flex: none; }
+.station-toggle { display: grid; gap: .25rem; }
+.station-toggle small, .station-toggle label:has(:disabled) { color: var(--ink-3); }
+.station-toggle label:has(:disabled) { cursor: not-allowed; background: var(--surface-2); }
+.map-station-detail {
+  display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .9rem;
+  padding: .65rem .95rem; background: var(--surface-2); border: 1px solid var(--line);
+  border-radius: var(--radius-2); font-size: .9rem;
+}
+.map-station-detail button { margin-left: auto; }
 
 .map-banner {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem;

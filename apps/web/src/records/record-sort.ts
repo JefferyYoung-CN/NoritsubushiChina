@@ -8,7 +8,7 @@ interface SortableRecord {
 
 /** 输入顺序是本地追加顺序或云端 submit_seq 升序，排序不改动原列表。 */
 export function sortRecords<T extends SortableRecord>(
-  records: readonly T[], sortBy: RecordSortBy = 'rideTime', sortDir: RecordSortDir = 'desc',
+  records: readonly T[], sortBy: RecordSortBy = 'recordedOrder', sortDir: RecordSortDir = 'desc',
 ): T[] {
   const direction = sortDir === 'asc' ? 1 : -1;
   return records.map((record, index) => ({ record, index })).sort((a, b) => {

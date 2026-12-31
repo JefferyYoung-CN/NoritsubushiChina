@@ -96,7 +96,7 @@ function legLineLabel(leg: Leg, index: number): string {
 
           <div class="row">
             <SearchSelect id="adv-origin" v-model="originId" label="起点站" :options="stations" :disabled="busy"
-              placeholder="请输入车站名" @search="clearOrigin" @update:model-value="chooseOrigin" />
+              placeholder="请输入车站名" @search="clearOrigin" @update:model-value="id => id ? focusAfter(chooseOrigin, '#adv-service') : chooseOrigin()" />
           </div>
 
           <p v-if="draft && draft.legs.length > 0 && !endIsPassenger" class="warn" role="alert">已选择非办客车站，请选择接续线路或返回重选。</p>

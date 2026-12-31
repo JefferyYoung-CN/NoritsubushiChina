@@ -27,6 +27,14 @@ function mountPanel(overrides: Partial<Props> = {}) {
     sectionGeometry: new Map([['hidden-section-a', [[20, 10], [20.1, 10.1]] as const]]), ...overrides } });
 }
 function setup(overrides: Partial<Props> = {}) { const wrapper = mountPanel(overrides); wrappers.push(wrapper); return wrapper; }
+// 两端定出整图范围，中间两站间距约 4 个画布单位，在第 3 次放大时解锁。
+const denseNetwork = makeNetwork({ ...network, stations: network.stations.map((station, index) => ({
+  ...station, latitude: 10, longitude: [19.9981, 20.0019, 19.5, 20.5][index],
+})) });
+async function zoomIn(wrapper: ReturnType<typeof setup>, steps = 3) {
+  const button = wrapper.findAll('.transit-map__controls button').find(row => row.text() === '放大')!;
+  for (let i = 0; i < steps; i++) await button.trigger('click');
+}
 const result = { blob: new Blob(['png'], { type: 'image/png' }), filename: 'railrecochina-map-2024-04-01-standard.png', width: 1600, height: 1200, trackSections: 1, totalSections: 2 } as const;
 function mockUrls() {
   const createObjectURL = vi.fn().mockReturnValue('blob:poster');
@@ -43,12 +51,14 @@ describe('完乘地图主面板', () => {
     expect(summary.findAll('dt')).toHaveLength(3);
     expect(summary.text()).toContain('1.0 / 2.0 km');
     expect(summary.text()).toContain('50.0%');
-    expect(summary.findAll('dd').map(row => row.text())).toEqual([expect.stringContaining('1.0 / 2.0 km'), '1 / 2', '1 / 2']);
+    expect(summary.findAll('dt')[2].text()).toBe('已乘降车站 / 总车站');
+    expect(summary.findAll('dd').map(row => row.text())).toEqual([expect.stringContaining('1.0 / 2.0 km'), '1 / 2', '1 / 4（25.0%）']);
     expect(wrapper.findAll('.map-station')).toHaveLength(0);
     expect(wrapper.findAll('.transit-map__label')).toHaveLength(0);
     await wrapper.get('#map-layer').setValue('basic');
     expect(summary.text()).toContain('0.0 / 2.0 km');
     expect(summary.findAll('dd')[1].text()).toBe('0 / 2');
+    expect(summary.findAll('dd')[2].text()).toBe('—（补录不计完站）');
     await wrapper.get('#map-page-date').setValue('2024-03-01');
     expect(wrapper.emitted('changeDate')).toEqual([['2024-03-01']]);
   });
@@ -66,13 +76,106 @@ describe('完乘地图主面板', () => {
     expect(wrapper.get('.map-export-button').attributes('disabled')).toBeDefined();
     expect(wrapper.text()).toContain('没有可导出的区间');
   });
-  it('renders no station, section hit target or detail panel', () => {
+  it('默认关闭车站，不泄漏内部标识', () => {
     const wrapper = setup();
     expect(wrapper.find('.map-station').exists()).toBe(false);
     expect(wrapper.find('.transit-map__section-hit').exists()).toBe(false);
     expect(wrapper.find('.map-detail').exists()).toBe(false);
     expect(wrapper.find('[role="region"]').exists()).toBe(false);
     expect(wrapper.text()).not.toMatch(/SECRET|hidden-station|hidden-section|stationId|sectionId/);
+  });
+  it('密集范围禁用开关，放大解锁，缩小收起并在再次放大时恢复偏好', async () => {
+    const wrapper = setup({ network: denseNetwork, sectionGeometry: null });
+    await wrapper.vm.$nextTick();
+    const toggle = wrapper.get<HTMLInputElement>('#map-stations');
+    expect(toggle.attributes('disabled')).toBeDefined();
+    expect(wrapper.text()).toContain('放大地图后可显示车站');
+    expect(wrapper.findAll('.map-station')).toHaveLength(0);
+    await zoomIn(wrapper);
+    expect(toggle.attributes('disabled')).toBeUndefined();
+    expect(toggle.element.checked).toBe(false);
+    await toggle.setValue(true);
+    expect(wrapper.findAll('.map-station').length).toBeGreaterThan(0);
+    expect(wrapper.find('.transit-map__label').exists()).toBe(true);
+    expect(wrapper.find('.map-legend [data-status="visited"]').exists()).toBe(true);
+    expect(wrapper.find('.map-legend [data-status="unvisited"]').exists()).toBe(true);
+    await wrapper.get('.map-station[data-station-id="hidden-station-0"]').trigger('click');
+    expect(wrapper.get('.map-station-detail').text()).toContain('演示站0');
+    await wrapper.findAll('.transit-map__controls button').find(row => row.text() === '缩小')!.trigger('click');
+    expect(toggle.attributes('disabled')).toBeDefined();
+    expect(toggle.element.checked).toBe(false);
+    expect(wrapper.findAll('.map-station')).toHaveLength(0);
+    expect(wrapper.find('.transit-map__label').exists()).toBe(false);
+    expect(wrapper.find('.map-station-detail').exists()).toBe(false);
+    expect(wrapper.find('.map-legend [data-status="visited"]').exists()).toBe(false);
+    await zoomIn(wrapper, 1);
+    expect(toggle.element.checked).toBe(true);
+    expect(wrapper.findAll('.map-station').length).toBeGreaterThan(0);
+    expect(wrapper.find('.map-station-detail').exists()).toBe(false);
+    await toggle.setValue(false);
+    expect(wrapper.findAll('.map-station')).toHaveLength(0);
+  });
+  it('稀疏范围直接开启，点击和回车展示乘降详情，关闭或筛选清除选中态', async () => {
+    const wrapper = setup();
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get('#map-stations').attributes('disabled')).toBeUndefined();
+    await wrapper.get('#map-stations').setValue(true);
+    await wrapper.get('.map-station[data-station-id="hidden-station-0"] .map-station__dot').trigger('click');
+    const detail = wrapper.get('.map-station-detail');
+    expect(detail.text()).toContain('演示站0');
+    expect(detail.text()).toContain('已乘降');
+    expect(detail.text()).toContain('2024-01-01');
+    expect(detail.text()).not.toMatch(/SECRET|hidden-station/);
+    await detail.get('button').trigger('click');
+    expect(wrapper.find('.map-station-detail').exists()).toBe(false);
+    await wrapper.get('.map-station[data-station-id="hidden-station-1"]').trigger('keydown', { key: 'Enter' });
+    expect(wrapper.get('.map-station-detail').text()).toContain('演示站1');
+    expect(wrapper.get('.map-station-detail').text()).toContain('未乘降');
+    expect(wrapper.get('.map-station-detail').text()).not.toContain('2024-01-01');
+    await wrapper.get('#map-stations').setValue(false);
+    expect(wrapper.find('.map-station-detail').exists()).toBe(false);
+    await wrapper.get('#map-stations').setValue(true);
+    await wrapper.get('.map-station[data-station-id="hidden-station-0"]').trigger('click');
+    await wrapper.get('#map-line').setValue('l2');
+    expect(wrapper.find('.map-station-detail').exists()).toBe(false);
+    await wrapper.get('#map-line').setValue('all');
+    expect(wrapper.find('.map-station-detail').exists()).toBe(false);
+  });
+  it('仅补录显示中性车站，隐藏完站图例并说明补录不计完站', async () => {
+    const wrapper = setup();
+    await wrapper.vm.$nextTick();
+    await wrapper.get('#map-stations').setValue(true);
+    await wrapper.get('#map-layer').setValue('basic');
+    expect(wrapper.findAll('.map-station')).toHaveLength(4);
+    expect(wrapper.find('.map-legend [data-status="visited"]').exists()).toBe(false);
+    expect(wrapper.find('.map-legend [data-status="unvisited"]').exists()).toBe(false);
+    const dots = wrapper.findAll('.map-station__dot');
+    expect(new Set(dots.map(dot => dot.attributes('fill'))).size).toBe(1);
+    await wrapper.get('.map-station[data-station-id="hidden-station-0"]').trigger('click');
+    expect(wrapper.get('.map-station-detail').text()).toContain('补录不计完站');
+    expect(wrapper.get('.map-station-detail').text()).not.toContain('2024-01-01');
+  });
+  it('导出按完整筛选范围判断车站，稀疏开启时包含车站，密集整图自动省略', async () => {
+    mockUrls();
+    const exportPng = vi.fn<typeof exportCompletionMapPng>().mockResolvedValue(result);
+    const sparse = setup({ exportPng });
+    await sparse.get('#map-line').setValue('l1');
+    expect(sparse.get('#map-stations').attributes('disabled')).toBeUndefined();
+    await sparse.get('#map-stations').setValue(true);
+    await sparse.get('.map-export-button').trigger('click'); await flushPromises();
+    expect(exportPng.mock.calls[0][0].showStations).toBe(true);
+    expect(exportPng.mock.calls[0][0].stations).toHaveLength(2);
+    await sparse.get('#map-stations').setValue(false);
+    await sparse.get('.map-export-button').trigger('click'); await flushPromises();
+    expect(exportPng.mock.calls[1][0].showStations).toBe(false);
+    const dense = setup({ network: denseNetwork, sectionGeometry: null, exportPng });
+    await zoomIn(dense);
+    await dense.get('#map-stations').setValue(true);
+    expect(dense.findAll('.map-station').length).toBeGreaterThan(0);
+    await dense.get('.map-export-button').trigger('click'); await flushPromises();
+    expect(exportPng.mock.calls[2][0].showStations).toBe(false);
+    expect(exportPng.mock.calls[2][0].stations).toHaveLength(4);
+    expect(exportPng.mock.calls[2][0].sections).toHaveLength(2);
   });
   it('防重复导出，显示预览及下载，并在重新导出、关闭、卸载时释放 URL', async () => {
     const urls = mockUrls();
@@ -113,6 +216,7 @@ describe('完乘地图主面板', () => {
   it('统计未就绪或快照失败时禁止导出并提供重算', async () => {
     const exportPng = vi.fn<typeof exportCompletionMapPng>();
     const wrapper = setup({ derived: null, exportPng });
+    expect(wrapper.findAll('.map-summary dd')[2].text()).toBe('—');
     expect(wrapper.get('.map-export-button').attributes('disabled')).toBeDefined();
     expect(wrapper.text()).toContain('统计未就绪');
     await wrapper.findAll('button').find(row => row.text() === '重新计算')!.trigger('click');

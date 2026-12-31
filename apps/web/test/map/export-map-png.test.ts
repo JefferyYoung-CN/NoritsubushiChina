@@ -137,7 +137,8 @@ describe('Canvas completion map poster', () => {
     expect(mock.ctx.translate).toHaveBeenCalledWith(44, 252);
     expect(mock.ctx.arc).not.toHaveBeenCalled();
     expect(mock.ctx.strokeText).not.toHaveBeenCalled();
-    expect(mock.content()).toContain('真实线形覆盖\n1 / 1 段');
+    expect(mock.content()).toContain('车站乘降\n1 / 2 站\n完站率 50.0%');
+    expect(mock.content()).not.toContain('真实线形覆盖');
     expect(mock.content()).not.toMatch(/无底图真实线形|按当前筛选范围统计/);
   });
 
@@ -162,7 +163,8 @@ describe('Canvas completion map poster', () => {
     drawCompletionMapPoster(mock.ctx, { ...data, showStations: true, summary: { ...data.summary, stationCompletionApplicable: false } });
     expect(mock.ctx.arc).toHaveBeenCalled();
     expect(mock.ctx.strokeText).toHaveBeenCalled();
-    expect(mock.content()).toContain('真实线形覆盖');
+    expect(mock.content()).toContain('车站乘降\n—\n补录不计完站');
+    expect(mock.content()).not.toMatch(/真实线形覆盖|完站率/);
     expect(mock.content()).not.toMatch(/补录口径不计完站|已乘降|未乘降/);
     expect(mock.content()).not.toContain('1 / 2 站');
   });

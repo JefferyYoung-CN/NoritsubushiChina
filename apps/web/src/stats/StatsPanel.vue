@@ -6,6 +6,8 @@
 import SearchSelect from '../components/SearchSelect.vue';
 import DateField from '../components/DateField.vue';
 import StatsRingGauge from './StatsRingGauge.vue';
+import RideStatsView from './RideStatsView.vue';
+import type { RecordSummaryInput } from '../records/record-commands';
 import { computed, ref, watch } from 'vue';
 import type { CalculationView } from './calculation';
 import { canRecalculate } from './calculation';
@@ -22,7 +24,7 @@ import {
   type StatisticsScope,
 } from './statistics';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   data: StatisticsData | null;
   calculation: CalculationView;
   cityNames: ReadonlyMap<string, string>;
@@ -33,8 +35,27 @@ const props = defineProps<{
   scope?: StatisticsScope;
   dimensions?: DimensionStatistics | null;
   stationTotal?: number | null;
-}>();
+  advancedRecords?: readonly RecordSummaryInput[];
+}>(), { advancedRecords: () => [] });
 const emit = defineEmits<{ recalculate: []; 'change-date': [onDate: string]; 'update:scope': [scope: StatisticsScope] }>();
+const activeTab = ref<'completion' | 'ride'>('completion');
+const rideOpened = ref(false);
+const completionTab = ref<HTMLButtonElement | null>(null);
+const rideTab = ref<HTMLButtonElement | null>(null);
+
+function selectTab(tab: 'completion' | 'ride'): void {
+  activeTab.value = tab;
+  if (tab === 'ride') rideOpened.value = true;
+}
+
+function onTabKeydown(event: KeyboardEvent): void {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+  event.preventDefault();
+  const next = event.key === 'Home' ? 'completion' : event.key === 'End' ? 'ride'
+    : activeTab.value === 'completion' ? 'ride' : 'completion';
+  selectTab(next);
+  (next === 'completion' ? completionTab.value : rideTab.value)?.focus();
+}
 
 const dimensionOptions = [
   { id: 'area', label: '城市' },
@@ -68,7 +89,7 @@ const totalsDescribedBy = computed(() => totals.value.map((_, index) => `stats-t
 const calc = ref<HTMLElement | null>(null);
 
 watch(() => props.calculation.kind, kind => {
-  if (kind === 'failed') calc.value?.focus();
+  if (kind === 'failed' && activeTab.value === 'completion') calc.value?.focus();
 }, { flush: 'post' });
 
 function summaryPercent(summary: StatSummary, currentBasis: StatisticsBasis): number | null {
@@ -112,7 +133,17 @@ function parseRowPercent(completed: string, denominator: string): number | null 
 </script>
 
 <template>
-  <section class="stats" aria-labelledby="stats-title">
+  <section class="stats" :aria-labelledby="activeTab === 'completion' ? 'stats-title' : 'ride-stats-title'">
+    <div class="stats-tabs" role="tablist" aria-label="统计类型" @keydown="onTabKeydown">
+      <button id="stats-completion-tab" ref="completionTab" type="button" role="tab"
+        :aria-selected="activeTab === 'completion'" :tabindex="activeTab === 'completion' ? 0 : -1"
+        aria-controls="stats-completion-panel" @click="selectTab('completion')">完乘统计</button>
+      <button id="stats-ride-tab" ref="rideTab" type="button" role="tab"
+        :aria-selected="activeTab === 'ride'" :tabindex="activeTab === 'ride' ? 0 : -1"
+        aria-controls="stats-ride-panel" @click="selectTab('ride')">乘车统计</button>
+    </div>
+    <div v-show="activeTab === 'completion'" id="stats-completion-panel" class="completion-panel"
+      role="tabpanel" aria-labelledby="stats-completion-tab">
     <div class="section-head">
       <h2 id="stats-title">完成度统计</h2>
     </div>
@@ -209,11 +240,28 @@ function parseRowPercent(completed: string, denominator: string): number | null 
       </table>
     </div>
     <p v-else class="empty">当前口径没有可展示的统计。请选择其他范围或重算。</p>
+    </div>
+    <div v-show="activeTab === 'ride'" id="stats-ride-panel" role="tabpanel" aria-labelledby="stats-ride-tab">
+      <RideStatsView v-if="rideOpened" :advanced-records="advancedRecords" :network="dimensions?.network ?? null" />
+    </div>
   </section>
 </template>
 
 <style scoped>
 .stats { display: grid; gap: 1rem; min-width: 0; }
+.completion-panel { display: grid; gap: 1rem; min-width: 0; }
+.stats-tabs {
+  display: flex; gap: .3rem; padding: .3rem; width: fit-content; max-width: 100%;
+  border: 1px solid var(--line); border-radius: var(--radius-2); background: var(--surface-2);
+}
+.stats-tabs button {
+  padding: .55rem 1.2rem; border: 1px solid transparent; border-radius: var(--radius-1);
+  background: transparent; color: var(--ink-2); font-weight: 600; cursor: pointer;
+}
+.stats-tabs button[aria-selected='true'] {
+  background: var(--surface); border-color: var(--brand-border); color: var(--brand); box-shadow: var(--shadow-1);
+}
+.stats-tabs button:focus-visible { outline-offset: 2px; }
 h2 { margin: 0; }
 
 /* 顶部计算状态条：左侧消息 + 右侧清晰按钮，不再占一整行孤零零的灰按钮 */

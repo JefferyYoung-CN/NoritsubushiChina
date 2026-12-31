@@ -10,7 +10,7 @@ import App from '../../src/App.vue';
 
 /**
  * 4 处回归：重算并发协调、换快照后的补算与过期反馈、
- * 保存失败后重试入口的存活期、页签方向键的焦点跟随时机。
+ * 切页后的保存提示与失败重试入口、页签方向键的焦点跟随时机。
  *
  * 工作区是可手动放行的替身：重算的完成顺序由测试控制，才能构造真的交错与竞态，
  * 而不是只跑一条顺序路径。真实 IndexedDB 行为由 integration 其他测试覆盖。
@@ -319,6 +319,35 @@ describe('换快照：过期任务不写当前输入，新输入最终被补算'
     // 组件已不在页面上；这里断言卸载不会让在途任务抛出未处理的拒绝或改写已停止的播报。
     expect(statusBeforeUnmount).not.toContain('统计已更新');
   });
+});
+
+test.each(['仅保存乘车记录', '再保存附加信息'])('%s后经统计返回，直接显示空的录入表单', async (scenario) => {
+  const wrapper = render();
+  await flushPromises();
+  await choose(wrapper, 'adv-origin', 'A');
+  await choose(wrapper, 'adv-service', 'S1');
+  await choose(wrapper, 'adv-target', 'B');
+  await wrapper.get('.save form').trigger('submit');
+  await flushPromises();
+  expect(wrapper.get('#adv-saved').text()).toBe('乘车记录已保存');
+  if (scenario === '再保存附加信息') {
+    await wrapper.get('.saved-prompt button.primary').trigger('click');
+    const operation = wrapper.get('[data-ride-group="operation"]').element.closest('details')!;
+    const summary = operation.querySelector('summary')!;
+    summary.click();
+    await wrapper.get('[data-ride-key="trainNumber"]').setValue('D001');
+    summary.click();
+    await wrapper.get('.saved-prompt form').trigger('submit');
+    await flushPromises();
+    expect(wrapper.get('.save-feedback.is-ok').text()).toContain('车辆与乘车信息已保存');
+  }
+  await wrapper.get('#tab-stats').trigger('click');
+  await flushPromises();
+  expect(wrapper.find('#panel-stats').exists()).toBe(true);
+  await wrapper.get('#tab-advanced').trigger('click');
+  await flushPromises();
+  expect(wrapper.find('#adv-saved').exists()).toBe(false);
+  expect(wrapper.get<HTMLInputElement>('#adv-origin').element.value).toBe('');
 });
 
 describe('保存失败后的重试入口', () => {

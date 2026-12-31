@@ -63,6 +63,7 @@ describe('AdvancedPanel 只读契约与首段选择', () => {
     const wrapper = mountPanel();
     await choose(wrapper, 'adv-origin', 'A');
     expect(wrapper.emitted('start')?.[0]).toEqual(['A']);
+    expect(document.activeElement).toBe(wrapper.get('#adv-service').element);
     expect(wrapper.get('#adv-service').attributes('placeholder')).toBe('请输入线路名');
     expect(await optionValues(wrapper, 'adv-service')).toEqual(['S1']);
   });

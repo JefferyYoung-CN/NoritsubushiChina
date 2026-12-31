@@ -19,6 +19,8 @@ test('保存提示常驻且成功、失败与重复提交更新播报，校验�
   expect(status.text()).toBe('');
   expect(alert.text()).toBe('');
   await wrapper.findAll('button').find(node => node.text() === '填写车辆与乘车信息')!.trigger('click');
+  await flushPromises();
+  expect(document.activeElement).toBe(wrapper.get('summary').element);
   await wrapper.get('form').trigger('submit');
   await wrapper.setProps({ feedback: { ok: true, message: '车辆与乘车信息已保存' } });
   await flushPromises();
@@ -27,9 +29,17 @@ test('保存提示常驻且成功、失败与重复提交更新播报，校验�
   await wrapper.setProps({ feedback: { ok: false, message: '保存失败' } });
   await flushPromises();
   expect(alert.text()).toBe('保存失败');
+  const seating = wrapper.get('[data-ride-group="seating"]').element.closest('details')!;
+  const summary = seating.querySelector('summary')!;
+  summary.click();
   await wrapper.get('[data-ride-key="fareAmount"]').setValue('-1');
+  const closed = new Promise(resolve => seating.addEventListener('toggle', resolve, { once: true }));
+  summary.click();
+  await closed;
+  expect(seating.open).toBe(false);
   await wrapper.get('form').trigger('submit');
   await flushPromises();
+  expect(seating.open).toBe(true);
   expect(alert.text()).toContain('实付票价仅允许填写非负数字');
   expect(wrapper.get('form').findAll('[role="alert"]').filter(node => node.text())).toHaveLength(1);
   const input = wrapper.get('[data-ride-key="fareAmount"]');
@@ -61,4 +71,20 @@ test('乘降和票价错误关联有效且跨实例唯一的说明元素，不�
     expect(wrapper.find('[role="alert"]').exists()).toBe(false);
   }
   expect(new Set(ids).size).toBe(4);
+});
+
+test('默认日期和币种不展开空组，已填组显示项数，空组报错时自动展开', async () => {
+  const occurredOn = '2026-10-15';
+  const model = emptyRideDetailsForm(occurredOn);
+  const wrapper = mount(RideDetailsFields, { props: { modelValue: model, occurredOn } });
+  wrappers.push(wrapper);
+  const group = (id: string) => wrapper.get(`[data-ride-group="${id}"]`).element.closest('details')!;
+  expect(wrapper.findAll('details')).toHaveLength(3);
+  expect(wrapper.find('details[open]').exists()).toBe(false);
+  await wrapper.setProps({ modelValue: { ...model, trainNumber: 'G1', destination: '示例南站' } });
+  expect(group('operation').open).toBe(true);
+  expect(group('operation').querySelector('summary')?.textContent).toContain('已填 2 项');
+  await wrapper.setProps({ errors: { boardingTime: '上车时间错误' } });
+  expect(group('boarding').open).toBe(true);
+  expect(group('seating').open).toBe(false);
 });

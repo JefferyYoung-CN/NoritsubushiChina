@@ -233,6 +233,7 @@ function ensureWorkspace(): Workspace {
 async function openView(next: ActiveView): Promise<void> {
   const entry = availability.value.find(row => row.id === next);
   if (!entry?.enabled) return;
+  if (view.value === 'advanced' && next !== 'advanced') restartAdvanced();
   const previousDate = onDate.value;
   view.value = next;
   editFeedback.value = null;
@@ -442,6 +443,7 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
     </template>
     <template v-else-if="view === 'stats'">
       <StatsPanel :data="statsData" :dimensions="statsDimensions" :calculation="calculation" :city-names="cityNames" :busy="busy || !!snapshotError"
+        :advanced-records="session.snapshot?.facts.advanced ?? []"
         :on-date="bounds.onDate" :min-date="bounds.min" :max-date="bounds.max" :scope="statsScope" :station-total="overview?.stationCount ?? null"
         @update:scope="statsScope = $event" @recalculate="recalculate" @change-date="setDate" />
       <SnapshotSummary v-if="overview" :overview="overview" :coverage="envelopeCoverage" />

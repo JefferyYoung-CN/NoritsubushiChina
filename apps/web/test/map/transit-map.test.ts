@@ -102,6 +102,23 @@ describe('双指地图手势', () => {
     expect(map.wrapper.emitted('select')).toEqual([['s1']]);
   });
 
+  it('鼠标拖拽结束不会误选车站，键盘和下一次正常点击仍可选', async () => {
+    const map = pointerMap();
+    const hit = map.wrapper.get('.map-station__hit').element;
+    await map.pointer('pointerdown', 1, 100, 100, hit);
+    await map.pointer('pointermove', 1, 120, 115);
+    await map.pointer('pointerup', 1, 120, 115);
+    expect(map.transform()).toEqual([20, 15, 1]);
+    await map.click();
+    expect(map.wrapper.emitted('select')).toBeUndefined();
+    await map.wrapper.get('.map-station').trigger('keydown', { key: 'Enter' });
+    expect(map.wrapper.emitted('select')).toEqual([['s1']]);
+    await map.pointer('pointerdown', 2, 120, 115, hit);
+    await map.pointer('pointerup', 2, 120, 115);
+    await map.click();
+    expect(map.wrapper.emitted('select')).toEqual([['s1'], ['s1']]);
+  });
+
   it.each(['pointerup', 'pointercancel', 'lostpointercapture'])('%s 后剩余一指原地不跳变，再移动可继续拖拽', async type => {
     const map = pointerMap();
     await map.pinch();
@@ -247,6 +264,19 @@ describe('可访问性与语义结构', () => {
 });
 
 describe('交互', () => {
+  it('平移到稀疏区域后只按视口内的车站解锁，海报仍按密集整图判断', async () => {
+    const map = pointerMap();
+    await map.wrapper.setProps({ stations: [0, 0.005, 1].map((longitude, i) => ({
+      id: `p${i}`, latitude: 10, longitude,
+    })) });
+    const visibility = () => map.wrapper.emitted('stationVisibility')?.at(-1)?.[0];
+    expect(visibility()).toEqual({ viewport: 'crowded', fullMapClear: false });
+    await map.pointer('pointerdown', 1, 100, 100);
+    await map.pointer('pointermove', 1, 60, 100);
+    await map.pointer('pointerup', 1, 60, 100);
+    expect(visibility()).toEqual({ viewport: 'clear', fullMapClear: false });
+  });
+
   it('点击车站触发 select 事件', async () => {
     const wrapper = mountMap();
     await wrapper.find('.map-station').trigger('click');
@@ -261,11 +291,12 @@ describe('交互', () => {
     expect(wrapper.emitted('select')).toEqual([['s1'], ['s2']]);
   });
 
-  it('onSelect 回调是 emit 之外的适配器，两者收到同一站', async () => {
+  it('一次选择只通知 onSelect 一次', async () => {
     const onSelect = vi.fn();
     const wrapper = mountMap({ onSelect });
     await wrapper.find('.map-station').trigger('click');
     expect(onSelect).toHaveBeenCalledWith('s1');
+    expect(onSelect).toHaveBeenCalledTimes(1);
     expect(wrapper.emitted('select')).toEqual([['s1']]);
   });
 

@@ -317,7 +317,7 @@ describe('pending list heading levels', () => {
 describe('map station target and focus ring', () => {
   test('hit circle is enlarged and the global focus outline is no longer suppressed', () => {
     const text = source('../src/map/TransitMap.vue');
-    expect(text).toContain('r="22"');
+    expect(text).toContain(':r="22 / scale"');
     expect(text).not.toContain('outline: none');
     expect(text).toContain(':focus-visible');
     expect(text).toContain(':aria-pressed');

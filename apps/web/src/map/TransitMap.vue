@@ -15,6 +15,7 @@ import {
 import type { MapSectionInput, MapStationInput } from './types';
 import type { ProjectionKind } from './projection';
 import { useMapGestures } from './useMapGestures';
+import { canShowStations, mapScaleCompensation, type StationVisibility } from './station-density';
 
 /**
  * 只读线路示意图（自绘 SVG，无底图、无第三方地图库）。
@@ -46,8 +47,6 @@ const props = withDefaults(
     projection?: ProjectionKind;
     title?: string;
     description?: string;
-    /** 适配器：宿主可在监听 select 之外直接传回调；两者都会收到同一次选择。 */
-    onSelect?: (stationId: string) => void;
   }>(),
   {
     onDate: undefined,
@@ -66,11 +65,14 @@ const props = withDefaults(
     projection: 'mercator',
     title: '线路示意图',
     description: undefined,
-    onSelect: undefined,
   },
 );
 
-const emit = defineEmits<{ select: [stationId: string] }>();
+const emit = defineEmits<{
+  select: [stationId: string];
+  stationVisibility: [visibility: StationVisibility];
+  selectionHidden: [];
+}>();
 
 // 稳定且唯一的 id，供 <title>/<desc> 与 aria-labelledby 关联；useId 由 Vue 按应用实例编号。
 const uid = useId();
@@ -121,7 +123,7 @@ const scale = ref(1);
 const labelScale = computed(() => scale.value <= 1.2 ? 1 : Math.round(scale.value * 2) / 2);
 const tx = ref(0);
 const ty = ref(0);
-const compensation = computed(() => 1 / Math.pow(scale.value, 0.7));
+const compensation = computed(() => mapScaleCompensation(scale.value));
 const viewportTransform = computed(() => `translate(${tx.value} ${ty.value}) scale(${scale.value})`);
 const geometry = computed(() => scene.value.geometrySummary);
 const isSimulated = computed(() => props.sourceKind === 'simulated');
@@ -143,6 +145,21 @@ function zoom(factor: number, x = props.width / 2, y = props.height / 2): void {
 function reset(): void { scale.value = 1; tx.value = 0; ty.value = 0; }
 // 只在区间身份集合改变时复位，完成状态更新及重排保留用户视口。
 watch(() => JSON.stringify(props.sections?.map(section => section.id).sort() ?? null), reset);
+
+// 视口按平移和缩放后的圆心裁剪。海报只参考未变换的整个投影，不受当前视口影响。
+function inViewport({ point }: SceneStation): boolean {
+  const x = point.x * scale.value + tx.value, y = point.y * scale.value + ty.value;
+  return x >= 0 && x <= props.width && y >= 0 && y <= props.height;
+}
+const viewportStations = computed(() => view.value.stations.filter(inViewport));
+const stationClarity = computed<StationVisibility['viewport']>(() => !viewportStations.value.length ? 'empty'
+  : canShowStations(viewportStations.value, scale.value) ? 'clear' : 'crowded');
+const fullMapClear = computed(() => canShowStations(view.value.stations, 1));
+watch([stationClarity, fullMapClear], ([viewport, full]) => {
+  emit('stationVisibility', { viewport, fullMapClear: full });
+}, { immediate: true });
+watch(() => props.selectedStationId !== null && !viewportStations.value.some(station => station.selected),
+  hidden => { if (hidden) emit('selectionHidden'); });
 function stationRadius(station: SceneStation): number {
   const active = station.selected || station.highlighted;
   return (station.completion === 'visited' ? (active ? 6 : 5)
@@ -195,11 +212,6 @@ const sceneDescription = computed(() => {
 function stationAriaLabel(station: { label: string; selected: boolean; highlighted: boolean }): string {
   const marks = [station.selected ? '已选中' : '', station.highlighted ? '高亮' : ''].filter(Boolean).join('，');
   return marks.length > 0 ? `${station.label}（${marks}）` : station.label;
-}
-
-function select(stationId: string): void {
-  emit('select', stationId);
-  props.onSelect?.(stationId);
 }
 </script>
 
@@ -267,6 +279,13 @@ function select(stationId: string): void {
           </g>
 
           <g v-if="showStations" class="transit-map__stations">
+            <!-- 透明命中区置于全部圆点下方，避免放大后相邻站截走圆点上的点击。 -->
+            <circle
+              v-for="station in viewportStations" :key="station.id"
+              class="map-station__hit" aria-hidden="true" fill="transparent"
+              :cx="station.point.x" :cy="station.point.y" :r="22 / scale"
+              @click="emit('select', station.id)"
+            />
             <!-- 键盘可达：每个车站是一个可聚焦按钮，回车/空格与点击等价；选中态同时用文本与圆环表达。 -->
             <g
               v-for="station in view.stations"
@@ -278,15 +297,13 @@ function select(stationId: string): void {
               }"
               :data-station-id="station.id"
               role="button"
-              tabindex="0"
+              :tabindex="inViewport(station) ? 0 : -1"
               :aria-label="stationAriaLabel(station)"
               :aria-pressed="station.selected ? 'true' : 'false'"
-              @click="select(station.id)"
-              @keydown.enter.prevent="select(station.id)"
-              @keydown.space.prevent="select(station.id)"
+              @click="emit('select', station.id)"
+              @keydown.enter.prevent="emit('select', station.id)"
+              @keydown.space.prevent="emit('select', station.id)"
             >
-              <!-- r=22：390px 视图下 SVG 缩放约 0.59，视觉圆点不变但命中圈 ≥24px；删除 :focus{outline:none}，保留全局焦点轮廓。 -->
-              <circle class="map-station__hit" :cx="station.point.x" :cy="station.point.y" r="22" fill="transparent" vector-effect="non-scaling-stroke" />
               <circle
                 class="map-station__dot"
                 :cx="station.point.x"
@@ -427,7 +444,7 @@ function select(stationId: string): void {
   stroke-linejoin: round;
 }
 
-.map-station {
+.map-station, .map-station__hit {
   cursor: pointer;
 }
 

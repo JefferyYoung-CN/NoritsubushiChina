@@ -120,6 +120,6 @@ export function buildDimensionStatistics(network: TransitNetwork, result: Dimens
     }
     return rows;
   };
-  return { onDate, snapshotId, operators, lines, physicalLines,
+  return { network, onDate, snapshotId, operators, lines, physicalLines,
     grouped: { operators: grouped('operators'), lines: grouped('lines'), physicalLines: grouped('physicalLines') } };
 }

@@ -5,6 +5,8 @@
  * （全量统计）；这里只做范围选择与格式化，不重新判定区间状态。
  */
 
+import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
+
 export interface StatSummary {
   readonly denominator: {
     readonly sectionCount: number;
@@ -57,6 +59,8 @@ export interface StatisticsGroup {
 }
 
 export interface DimensionStatistics {
+  /** 乘车统计需要同一快照中的原始区间与站名，完乘分组已去重且只包含统计范围内的区间。 */
+  readonly network: TransitNetwork;
   readonly onDate: string;
   readonly snapshotId: string;
   readonly operators: readonly StatisticsGroup[];

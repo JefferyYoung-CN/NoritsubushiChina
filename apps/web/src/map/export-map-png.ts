@@ -86,13 +86,15 @@ export function drawCompletionMapPoster(ctx: PosterContext, input: ExportMapPngI
     ctx.fillText('轨道交通完乘地图', margin, 70 * s);
     text(`${input.scopeLabel} · 统计日期 ${input.onDate}`, margin, 108 * s, 20, '#475569', mapWidth);
     const summary = input.summary;
+    const stationPercent = summary.totalStations > 0
+      ? (summary.visitedStations / summary.totalStations * 100).toFixed(1) : '0.0';
     const kpis = [
       ['里程进度', `${(summary.completedLengthMetres / 1000).toFixed(1)} / ${
         (summary.totalLengthMetres / 1000).toFixed(1)} km`, `完乘率 ${summary.mileagePercent?.toFixed(1) ?? '0.0'}%`],
       ['区间进度', `${summary.completedSections} / ${summary.totalSections} 段`],
-      showStations && summary.stationCompletionApplicable
-        ? ['完站进度', `${summary.visitedStations} / ${summary.totalStations} 站`]
-        : ['真实线形覆盖', `${scene.geometrySummary.trackCount} / ${scene.geometrySummary.total} 段`],
+      summary.stationCompletionApplicable
+        ? ['车站乘降', `${summary.visitedStations} / ${summary.totalStations} 站`, `完站率 ${stationPercent}%`]
+        : ['车站乘降', '—', '补录不计完站'],
     ];
     const cardWidth = (mapWidth - 32 * s) / 3;
     kpis.forEach(([label, value, note], index) => {

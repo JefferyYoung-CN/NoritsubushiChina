@@ -11,8 +11,11 @@ const records = [
 ];
 
 describe('记录排序', () => {
-  test('默认乘车时间降序，同日有时间优先，相同时间与缺时间按录入逆序兜底', () => {
+  test('默认记录时间降序；显式乘车时间降序同日有时间优先，相同时间与缺时间按录入逆序兜底', () => {
     expect(sortRecords(records).map(row => row.id)).toEqual([
+      'untimed-later', 'evening-b', 'evening-a', 'morning', 'untimed', 'early',
+    ]);
+    expect(sortRecords(records, 'rideTime').map(row => row.id)).toEqual([
       'evening-b', 'evening-a', 'morning', 'untimed-later', 'untimed', 'early',
     ]);
     expect(records.map(row => row.id)).toEqual(['early', 'untimed', 'morning', 'evening-a', 'evening-b', 'untimed-later']);

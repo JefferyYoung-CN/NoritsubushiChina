@@ -380,11 +380,16 @@ function notes(wrapper: ReturnType<typeof renderSaved>) {
 }
 
 describe('已保存记录排序控件', () => {
-  test('默认乘车降序，切换记录时间与升降序后更新可见列表和无障碍状态', async () => {
+  test('默认记录时间降序，切换乘车时间与升降序后更新可见列表和无障碍状态', async () => {
     const wrapper = renderSaved();
     const controls = wrapper.get('[aria-label="记录排序"]');
+    expect(notes(wrapper)).toEqual(['第四笔', '第三笔', '第二笔', '第一笔']);
+    expect(controls.findAll('button')[0].attributes('aria-pressed')).toBe('false');
+    expect(controls.findAll('button')[1].attributes('aria-pressed')).toBe('true');
+    await controls.findAll('button')[0].trigger('click');
     expect(notes(wrapper)).toEqual(['第三笔', '第一笔', '第四笔', '第二笔']);
     expect(controls.findAll('button')[0].attributes('aria-pressed')).toBe('true');
+    expect(controls.findAll('button')[1].attributes('aria-pressed')).toBe('false');
     await controls.findAll('button')[1].trigger('click');
     expect(notes(wrapper)).toEqual(['第四笔', '第三笔', '第二笔', '第一笔']);
     expect(controls.findAll('button')[1].attributes('aria-pressed')).toBe('true');
@@ -434,7 +439,7 @@ describe('已保存记录分页', () => {
     await wrapper.findAll('.layers button')[1].trigger('click');
     expect(bar.text()).toContain('第 1 / 2 页，共 51 条');
     await next.trigger('click');
-    await wrapper.findAll('.sort-options button')[1].trigger('click');
+    await wrapper.findAll('.sort-options button')[0].trigger('click');
     expect(bar.text()).toContain('第 1 / 2 页');
     await next.trigger('click');
     await wrapper.get('.sort-controls > button').trigger('click');

@@ -71,7 +71,7 @@ onMounted(() => { void nextTick(() => heading.value?.focus()); });
 
 function showVehicle(): void {
   filling.value = true;
-  void nextTick(() => form.value?.querySelector('input')?.focus());
+  void nextTick(() => form.value?.querySelector('summary')?.focus());
 }
 
 function clearValidation(): void {
@@ -153,7 +153,12 @@ async function submit(): Promise<void> {
 .saved-prompt, form { display: grid; gap: .75rem; min-width: 0; }
 .saved-prompt { padding: 1.1rem 1.2rem; border: 1px solid #b7d3c0; border-radius: var(--radius-2); background: var(--ok-soft); }
 .saved-prompt h2 { color: var(--ok-ink); }
-.form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem .8rem; }
+form { gap: .5rem; }
+.form-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .65rem;
+  position: sticky; bottom: 0; z-index: 1;
+  padding-block: .5rem; background: var(--ok-soft); border-top: 1px solid var(--line-strong);
+}
 .save-feedback { display: inline-flex; align-items: center; gap: .35rem; margin: 0; padding: .5rem .8rem; border-radius: var(--radius-1); font-size: .9rem; font-weight: 600; overflow-wrap: anywhere; }
 .save-feedback.is-ok { color: var(--ok-ink); background: var(--surface); border: 1px solid #96c3a8; border-left: 4px solid var(--ok-ink); box-shadow: var(--shadow-1); }
 .save-feedback.is-error { color: var(--danger); background: var(--danger-soft); border: 1px solid #e6bcb8; border-left: 4px solid var(--danger); }
