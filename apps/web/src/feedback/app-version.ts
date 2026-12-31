@@ -1,4 +1,4 @@
-export const APP_VERSION = 'alpha.01';
+export const APP_VERSION = 'alpha.02';
 export const DATA_VERSION = '2026.12.02';
 
 export function formatDataVersion(sourceKind: string, snapshotAsOf?: string): string {

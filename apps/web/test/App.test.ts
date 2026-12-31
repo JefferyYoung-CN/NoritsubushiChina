@@ -103,7 +103,7 @@ describe('App user flows', () => {
     expect(wrapper.find('#tab-overview, #tab-image, #panel-overview, #panel-image, #snapshot-title, .usage').exists()).toBe(false);
     expect(wrapper.find('#adv-origin').attributes('disabled')).toBeUndefined();
     expect(wrapper.find('.browser, .envelope-notice, .source-badge, .eyebrow, .source-label, .status-dot, .page-lead').exists()).toBe(false);
-    expect(wrapper.get('footer .footer-tag').text()).toBe('程序 alpha.01 · 线网数据 模拟（2024.01）');
+    expect(wrapper.get('footer .footer-tag').text()).toBe('程序 alpha.02 · 线网数据 模拟（2024.01）');
     expect(wrapper.get('#panel-advanced .page-toolbar .date-range').text()).toBe('当前支持：1997-01-01 至 2026-10-31');
     await wrapper.get('#tab-stats').trigger('click'); await flushPromises();
     expect(wrapper.get('.phase').text()).toBe('开发测试环境');
@@ -201,7 +201,7 @@ describe('App user flows', () => {
     mocks.load.mockImplementation(() => new Promise<NetworkLoadState>(() => {}));
     const wrapper = render(); await flushPromises();
     expect(wrapper.get('.loading').text()).toBe('正在读取数据…');
-    expect(wrapper.get('footer .footer-tag').text()).toBe('程序 alpha.01');
+    expect(wrapper.get('footer .footer-tag').text()).toBe('程序 alpha.02');
     expect(wrapper.get('#content').attributes('aria-busy')).toBe('true');
     expect(mocks.open).not.toHaveBeenCalled();
   });
