@@ -7,12 +7,14 @@
  *   为准；date-view.buildDateView 提供区间明细与可用性。不挑最短路、不把“连通”当成可走。
  * - 直通只认调用方显式传入的运营线路对；缺省为空，即
  *   “没有维护关系就没有直通候选”。换乘不在本条链内：下车换乘另一条线路另开一条记录
- *   （2026-10-28 决策「一次乘车 = 一条记录」）。
+ *   （一次乘车 = 一条记录）。
  * - 纯函数：不读写存储、不碰 DOM、不改入参；返回值冻结。
  * - 站名取业务日期上的当前名称；同名站消歧由视图层 labels.ts 负责。
  */
-import { buildDateView, mileage, sectionStatus } from '../../../../packages/application/date-view.mjs';
+import { buildDateView, mileage, passengerAvailable, sectionStatus } from '../../../../packages/application/date-view.mjs';
 import { serviceCycle } from '../../../../packages/application/simple-cycle.mjs';
+import { normalizeThroughPair, throughPairActive } from '../../../../packages/application/topology-mapping.mjs';
+import type { ThroughServicePair } from '../../../../packages/application/topology-mapping.mjs';
 import { active, day } from '../../../../packages/application/validation.mjs';
 import type { DateView } from '../../../../packages/application/date-view.mjs';
 import type { RunDirection } from '../../../../packages/application/direction-plan.mjs';
@@ -22,6 +24,7 @@ import type { DirectionOption } from './directionOptions';
 import { loopTarget } from './loopTarget';
 import type { LoopTarget } from './loopTarget';
 import { repeatedSectionConflict } from './sameDirection';
+import { stationLabel } from './stationName';
 import { runWalks, serviceEdges } from './serviceWalk';
 
 export type ChainErrorCode = 'E_DATE' | 'E_PATH' | 'E_MULTIPATH' | 'E_REFERENCE';
@@ -133,7 +136,7 @@ export function frozenStation(stationId: string, stationName: string): StationRe
 /** 服务候选的唯一组装口径；导出给 continuation.ts 复用，避免两份显示名规则。 */
 export function serviceName(network: TransitNetwork, serviceId: string): ServiceCandidate {
   const service = network.services.find((row) => row.id === serviceId);
-  if (!service) throw new ChainError('E_REFERENCE', `未知运营线路：${serviceId}`);
+  if (!service) throw new ChainError('E_REFERENCE', '所选运营线路在当前快照中不存在，请重新选择。');
   const operator = network.operators.find((row) => row.id === service.operatorId);
   const lineNames = [...new Set(network.memberships
     .filter((row) => row.serviceId === serviceId)
@@ -143,8 +146,8 @@ export function serviceName(network: TransitNetwork, serviceId: string): Service
     .map((line) => line.name))].sort((a, b) => a.localeCompare(b));
   return Object.freeze({
     serviceLineId: serviceId,
-    label: `${service.name}（${operator ? operator.name : service.operatorId}）`,
-    operatorName: operator ? operator.name : service.operatorId,
+    label: operator ? `${service.name}（${operator.name}）` : service.name,
+    operatorName: operator ? operator.name : '',
     lineNames: Object.freeze(lineNames),
   });
 }
@@ -163,14 +166,8 @@ function checkedDate(network: TransitNetwork, onDate: string): void {
 /** 业务日期上的站名引用；导出给 continuation.ts 复用。 */
 export function stationRef(network: TransitNetwork, stationId: string, onDate: string): StationRef {
   const station = network.stations.find((row) => row.id === stationId);
-  if (!station) throw new ChainError('E_REFERENCE', `未知车站：${stationId}`);
-  const current = network.names.find((row) => row.stationId === stationId && active(row, onDate));
-  return frozenStation(stationId, current ? current.name : station.name);
-}
-
-function passengerAvailable(network: TransitNetwork, stationId: string, onDate: string): boolean {
-  return network.passengerPeriods.some((row) => row.stationId === stationId
-    && row.kind === 'passenger' && active(row, onDate));
+  if (!station) throw new ChainError('E_REFERENCE', '所选车站在当前快照中不存在，请重新选择。');
+  return frozenStation(stationId, stationLabel(network, stationId, onDate));
 }
 
 export function listServicesAtStation(
@@ -192,7 +189,7 @@ export function listServicesAtStation(
     const service = network.services.find((row) => row.id === membership.serviceId);
     const line = network.lines.find((row) => row.id === section.lineId);
     if (!service || !active(service, onDate) || !line || !active(line, onDate)) continue;
-    ids.add(service.id);
+    if (passengerAvailable(network, stationId, onDate, { serviceLineId: service.id })) ids.add(service.id);
   }
   // 候选顺序必须稳定：按 serviceLineId 升序，不按显示名排序（locale 影响中文排序结果）。
   return Object.freeze([...ids].map((id) => serviceName(network, id))
@@ -279,6 +276,33 @@ function measureTarget(
   });
 }
 
+/**
+ * 某条服务在该日期「能继续下一段」的车站集合：简单环线自直通的全环车站，
+ * 加上已维护直通线路当日经过的车站。一次算出集合，避免逐个到站重复构建环线。
+ */
+export function continuingStations(
+  network: TransitNetwork,
+  serviceLineId: string,
+  onDate: string,
+  throughServicePairs: readonly ThroughServicePair[] = [],
+): ReadonlySet<string> {
+  const stations = new Set<string>();
+  const cycle = serviceCycle(network, serviceLineId, onDate);
+  if (cycle) for (const stationId of cycle.forward) stations.add(stationId);
+  const linked = throughServicePairs
+    .filter((pair) => throughPairActive(pair, onDate))
+    .map((pair) => normalizeThroughPair(pair).services)
+    .filter((pair) => pair.includes(serviceLineId))
+    .map((pair) => (pair[0] === serviceLineId ? pair[1] : pair[0]));
+  for (const serviceId of new Set(linked)) {
+    for (const edge of serviceEdges(network, serviceId, onDate)) {
+      stations.add(edge.a);
+      stations.add(edge.b);
+    }
+  }
+  return stations;
+}
+
 /** 首段/下一段共用的唯一径路解析；多径路目标整条列出且不选。 */
 export function resolveServicePaths(
   network: TransitNetwork,
@@ -288,12 +312,17 @@ export function resolveServicePaths(
     readonly serviceLineId: string;
     /** 简单环线上由用户显式选定的乘车方向；缺省按现状两向遍历。 */
     readonly direction?: RunDirection | null;
+    /**
+     * 允许从当日不办理客运的站起步：无法办客的中间站可按接续链继续乘车
+     * （只允许通过，不能终到）。缺省仍按旧规则拒绝非办客起点。
+     */
+    readonly allowNonPassengerOrigin?: boolean;
   },
 ): ServicePaths {
-  const { onDate, fromStationId, serviceLineId, direction } = request;
+  const { onDate, fromStationId, serviceLineId, direction, allowNonPassengerOrigin } = request;
   checkedDate(network, onDate);
   const fromStation = stationRef(network, fromStationId, onDate);
-  if (!passengerAvailable(network, fromStationId, onDate)) {
+  if (!allowNonPassengerOrigin && !passengerAvailable(network, fromStationId, onDate, { serviceLineId })) {
     throw new ChainError('E_PATH', '该站在该日期不办理客运，不能作为起点');
   }
   const service = serviceName(network, serviceLineId);
@@ -327,7 +356,7 @@ export function resolveServicePaths(
         target: Object.freeze({
           ...target,
           reason: 'E_MULTIPATH' as const,
-          detail: '该服务在目标日期到该站存在多条径路；数据发布方可判定，录入侧不猜选。',
+          detail: '当前线路配置异常，可通过反馈渠道报障',
         }),
       });
       continue;

@@ -27,6 +27,23 @@ export interface MappingFacts {
   readonly advanced: readonly MappingFactRecord[];
 }
 
+/** 带可选有效期的直通线路对（前闭后开：[validFrom, validTo)）。 */
+export interface DatedThroughServicePair {
+  readonly services: readonly [string, string];
+  /** 生效起始日（含当日，YYYY-MM-DD）；缺省或 null 表示无下界。 */
+  readonly validFrom?: string | null;
+  /** 生效结束日（不含当日，YYYY-MM-DD）；缺省或 null 表示无上界。 */
+  readonly validTo?: string | null;
+}
+
+export type ThroughServicePair = readonly [string, string] | DatedThroughServicePair;
+
+export interface NormalizedThroughServicePair {
+  readonly services: readonly [string, string];
+  readonly validFrom: string | null;
+  readonly validTo: string | null;
+}
+
 /** 已复核映射输入：缺省为空时，跨快照与多段直通事实一律保持待处理。 */
 export interface ReviewedMapping {
   /** 允许投影到当前快照的旧快照身份。 */
@@ -37,7 +54,7 @@ export interface ReviewedMapping {
     targetStationIds: readonly string[];
   }>[];
   /** 显式维护的直通线路对（无序），只来自人工维护数据，不从连通性推断。 */
-  readonly throughServicePairs?: readonly (readonly [string, string])[];
+  readonly throughServicePairs?: readonly ThroughServicePair[];
 }
 
 export interface MapRecordFactsInput {
@@ -75,4 +92,6 @@ export interface MappedFacts {
   readonly pending: readonly PendingFact[];
 }
 
+export function normalizeThroughPair(pair: ThroughServicePair, path?: string): NormalizedThroughServicePair;
+export function throughPairActive(pair: ThroughServicePair, onDate: string): boolean;
 export function mapRecordFacts(input: MapRecordFactsInput): MappedFacts;

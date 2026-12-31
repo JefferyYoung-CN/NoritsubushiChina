@@ -120,6 +120,7 @@ describe('首段唯一径路', () => {
     const paths = resolveServicePaths(network(), { onDate: ON, fromStationId: 'A', serviceLineId: 'S5' });
     expect(paths.ambiguous.map((row) => row.stationId)).toEqual(['D']);
     expect(paths.ambiguous[0]?.reason).toBe('E_MULTIPATH');
+    expect(paths.ambiguous[0]?.detail).toBe('当前线路配置异常，可通过反馈渠道报障');
     let failure: unknown = null;
     try {
       legFromResolution(paths, 'D');
@@ -185,7 +186,7 @@ describe('链式继续、回退与直通边界', () => {
     // S3「三号线」在 B 站当日可出发，但 S1—S3 未维护直通关系：不得因共享车站出现。
     const unpaired = continuationServices(net, chain, { throughServicePairs: [] });
     expect(unpaired.services).toHaveLength(0);
-    expect(unpaired.notices.join('')).toContain('不按连通性推断');
+    expect(unpaired).not.toHaveProperty('notices');
     const paired = continuationServices(net, chain, { throughServicePairs: [['S3', 'S1']] });
     expect(paired.services.map((row) => row.service.serviceLineId)).toEqual(['S3']);
     expect(paired.services[0]).not.toHaveProperty('mode');
@@ -199,7 +200,9 @@ describe('链式继续、回退与直通边界', () => {
     }), 'B'));
     const none = continuationServices(net, chain, {});
     expect(none.services).toHaveLength(0);
-    expect(none.notices.join('')).toContain('不按连通性推断');
+    // S2 不经过 B，跳过它后仍须列出本站可用的 S3。
+    const atB = continuationServices(net, chain, { throughServicePairs: [['S1', 'S2'], ['S1', 'S3']] });
+    expect(atB.services.map(row => row.service.serviceLineId)).toEqual(['S3']);
     const linked = continuationServices(net, chainToD(), {
       throughServicePairs: [['S1', 'S2']],
     });
@@ -309,10 +312,11 @@ describe('进阶保存：两层完乘与并集', () => {
     expect(pendingReasonText('through-service-mapping-required')).toContain('旧格式的换乘链');
     for (const reason of [
       'snapshot-mapping-required', 'through-service-mapping-required',
-      'path-mapping-required', 'topology-mapping-required', 'service-alignment-required', 'E_MULTIPATH',
+      'path-mapping-required', 'topology-mapping-required', 'service-alignment-required',
     ]) {
       expect(pendingReasonText(reason)).toContain('不计入统计');
     }
+    expect(pendingReasonText('E_MULTIPATH')).toBe('该记录需复核，暂不纳入统计。');
   });
 
   test('删除一层不改另一层事实；删除后可重算', () => {

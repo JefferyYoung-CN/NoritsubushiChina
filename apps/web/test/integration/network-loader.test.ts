@@ -73,14 +73,14 @@ describe('createNetworkLoader', () => {
     expect(loader.select('2024-06-10').snapshotId).toBe('snap-1');
   });
 
-  test('HTTP 404 归类为 E_ASSET_MISSING，并由清单门禁给出可诊断文案', async () => {
+  test('HTTP 404 归类为 E_ASSET_MISSING，保留重试入口', async () => {
     const loader = createNetworkLoader(options(async () => new Response('', { status: 404 })));
     const state = await loader.load();
     expect(state.kind).toBe('error');
     if (state.kind !== 'error') return;
     expect(state.error.code).toBe('E_ASSET_MISSING');
     expect(state.error.retryable).toBe(true);
-    expect(state.error.message).toContain('数据文件缺失');
+    expect(state.error.message).toBe('数据加载失败，请重试。');
     expect(state.previous).toBeNull();
   });
 
@@ -100,7 +100,7 @@ describe('createNetworkLoader', () => {
     expect(state.kind).toBe('error');
     if (state.kind !== 'error') return;
     expect(state.error.code).toBe('E_ABORT');
-    expect(state.error.message).toContain('加载已取消');
+    expect(state.error.message).toBe('数据加载失败，请重试。');
   });
 
   test('失败后 retry 复用同一 loader 并成功', async () => {
@@ -191,7 +191,7 @@ describe('Web Crypto 能力缺失', () => {
     if (state.kind !== 'error') return;
     expect(state.error.code).toBe('E_NETWORK');
     expect(state.error.retryable).toBe(true);
-    expect(state.error.message).toContain('网络');
+    expect(state.error.message).toBe('数据加载失败，请重试。');
   });
 });
 
@@ -234,7 +234,7 @@ describe('按 sourceKind 选择解码器', () => {
     const state = await loader.load();
     expect(state.kind).toBe('ready');
     expect(decodeEnvelope).toHaveBeenCalledOnce();
-    expect(decodeEnvelope).toHaveBeenCalledWith('{"ignored":true}', DIGEST);
+    expect(decodeEnvelope).toHaveBeenCalledWith('{"ignored":true}', DIGEST, undefined);
   });
 
   test('模拟来源改走 reduced 解码器，注入的真实解码器完全不参与', async () => {

@@ -4,6 +4,7 @@
  * 用户明确确认后才执行整份替换，取消不写任何记录。
  */
 import { computed, nextTick, ref, watch } from 'vue';
+import { PLAINTEXT_WARNING } from '../../../../packages/application/backup.mjs';
 import {
   backupFileName,
   isBusy,
@@ -101,14 +102,13 @@ async function onFile(event: Event): Promise<void> {
     <div class="actions">
       <div class="action">
         <h3>导出</h3>
-        <p>下载一个包含全部乘车记录的 JSON 文件。</p>
+        <p class="plaintext-warning">{{ PLAINTEXT_WARNING }}；本服务不留存备份文件。</p>
         <button type="button" class="primary" :disabled="busy || state.phase === 'importing'" @click="onExport">
           导出备份
         </button>
       </div>
       <div class="action">
         <h3>导入</h3>
-        <p>选择文件后先校验格式，再确认是否整份替换。</p>
         <label class="file">
           <span>选择备份文件</span>
           <input type="file" accept="application/json,.json" :disabled="!canPickFile" @change="onFile" />
@@ -132,29 +132,53 @@ async function onFile(event: Event): Promise<void> {
     <button v-if="state.phase === 'error' || state.phase === 'cancelled' || state.phase === 'imported'" type="button" class="small" @click="onReset">
       返回备份初始状态
     </button>
-    <p class="hint">备份只包含乘车记录；不包含账号、密钥或坐标原始数据。</p>
   </section>
 </template>
 
 <style scoped>
-.backup { display: grid; gap: .8rem; min-width: 0; }
+.backup { display: grid; gap: 1rem; min-width: 0; }
 h2 { margin: 0; }
-h3 { margin: 0; font-size: .95rem; }
-.actions { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
-.action { display: grid; gap: .4rem; align-content: start; padding: .9rem 1rem; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-1); }
-.action p { margin: 0; font-size: .85rem; color: var(--ink-2); }
-.action button, .file { justify-self: start; }
-button { min-height: 44px; font: inherit; padding: 0 .8rem; cursor: pointer; }
-.file { display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; font-size: .9rem; color: var(--brand); }
-.file input { max-width: 100%; }
-.preview { display: grid; gap: .45rem; padding: .9rem 1rem; border: 1px solid #d9a1a1; border-left: 4px solid var(--danger); border-radius: var(--radius-1); background: var(--danger-soft); }
+h3 { margin: 0; font-size: .98rem; font-weight: 700; color: var(--ink); }
+.actions { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }
+.action {
+  display: grid; gap: .65rem; align-content: start; padding: 1.15rem 1.25rem;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-2);
+}
+.action p { margin: 0; font-size: .86rem; color: var(--ink-2); }
+.action .plaintext-warning {
+  padding: .5rem .75rem; background: var(--warn-soft); color: var(--warn-ink);
+  border: 1px solid var(--warn-border); border-radius: var(--radius-1); font-size: .82rem; font-weight: 600;
+}
+.action button { justify-self: start; }
+button { min-height: 44px; font: inherit; padding: 0 1rem; cursor: pointer; }
+.file {
+  display: grid; gap: .45rem; width: 100%; padding: .85rem 1rem;
+  background: var(--surface); border: 1.5px dashed var(--line-strong); border-radius: var(--radius-1);
+  font-size: .86rem; font-weight: 600; color: var(--brand); cursor: pointer;
+  transition: border-color .15s ease, background-color .15s ease;
+}
+.file:hover { border-color: var(--brand); background: var(--brand-tint); }
+.file input { max-width: 100%; font-size: .84rem; color: var(--ink-2); cursor: pointer; }
+.file input::file-selector-button {
+  margin-right: .65rem; padding: .4rem .85rem; min-height: 36px;
+  border: 1px solid var(--brand-border); border-radius: 6px;
+  background: var(--brand-soft); color: var(--brand); font: inherit; font-weight: 600; cursor: pointer;
+}
+.file input::file-selector-button:hover { background: var(--brand); color: #fff; border-color: var(--brand); }
+.preview {
+  display: grid; gap: .55rem; padding: 1rem 1.15rem;
+  border: 1px solid var(--danger-border); border-left: 4px solid var(--danger);
+  border-radius: var(--radius-2); background: var(--danger-soft);
+}
 .warning { margin: 0; font-weight: 700; color: var(--danger); }
-.preview p { margin: 0; font-size: .9rem; }
+.preview p { margin: 0; font-size: .88rem; }
 .preview button { justify-self: start; }
 .danger { background: var(--danger); color: #fff; border: 1px solid var(--danger); }
-.danger:hover:not(:disabled) { background: #6f1414; border-color: #6f1414; }
-.message { margin: 0; padding: .6rem .85rem; background: var(--info-soft); color: var(--info-ink); border-left: 3px solid #2f6f9f; border-radius: 0 var(--radius-1) var(--radius-1) 0; }
+.danger:hover:not(:disabled) { background: #7f1d1d; border-color: #7f1d1d; color: #fff; }
+.message {
+  margin: 0; padding: .6rem .9rem; background: var(--info-soft); color: var(--info-ink);
+  border: 1px solid var(--info-border); border-left: 3px solid #2f6f9f; border-radius: var(--radius-1); font-size: .88rem;
+}
 /* 无消息时不占位，但节点始终留在无障碍树里，等文本变化时由实时区域播报。 */
 .message-live { margin: 0; }
-.hint { margin: 0; color: var(--ink-3); font-size: 0.85rem; }
 </style>

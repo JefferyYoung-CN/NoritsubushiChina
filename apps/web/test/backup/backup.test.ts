@@ -82,6 +82,6 @@ describe('备份导入状态机', () => {
   });
 
   test('导出文件名带业务日期', () => {
-    expect(backupFileName('2026-05-01')).toBe('noritsubushi-backup-2026-05-01.json');
+    expect(backupFileName('2026-05-01')).toBe('railrecochina-backup-2026-05-01.json');
   });
 });

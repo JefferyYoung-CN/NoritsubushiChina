@@ -1,3 +1,4 @@
+import { coordinateReferenceOf } from '@noritsubushi/application/coordinate-table';
 import { decodeApplicationEnvelope } from '@noritsubushi/application/development-input';
 import { decodeReducedEnvelope } from '@noritsubushi/application/reduced-input';
 import type { TransitNetwork, SourceKind } from '../../../packages/application/reader.mjs';
@@ -15,15 +16,19 @@ export interface InputOverview {
   readonly serviceCount: number;
   readonly cityNames: string;
   readonly attribution: string;
+  /** 独立公开的坐标表路径；未声明时为 null。 */
+  readonly coordinateTableUrl: string | null;
+  readonly sectionGeometryTableUrl?: string | null;
 }
 
-export function toOverview(network: TransitNetwork): InputOverview {
+export function toOverview(network: TransitNetwork, sectionGeometryTableUrl: string | null = null): InputOverview {
   return Object.freeze({
     snapshotId: network.snapshotId, snapshotAsOf: network.snapshotAsOf,
     knowledgeThrough: network.knowledgeThrough, sourceKind: network.sourceKind,
     stationCount: network.stations.length, sectionCount: network.sections.length,
     serviceCount: network.services.length, cityNames: network.cities.map(city => city.name).join(' / '),
-    attribution: network.attribution,
+    attribution: network.attribution, sectionGeometryTableUrl,
+    coordinateTableUrl: network.coordinateTable?.url ?? null,
   });
 }
 
@@ -33,7 +38,11 @@ export const applicationAssets: AssetManifest = resolveAssetManifest(inputAssets
 export type InputLoader = (signal: AbortSignal) => Promise<InputOverview>;
 
 /** 按资产声明的来源选择解码器；真实/模拟两条路径互不放宽。 */
-export function decoderFor(sourceKind: AssetSourceKind): (text: string, sha256: string) => Promise<{ network: TransitNetwork }> {
+export function decoderFor(sourceKind: AssetSourceKind): (
+  text: string,
+  sha256: string,
+  coordinates?: { readonly text: string; readonly sha256: string },
+) => Promise<{ network: TransitNetwork }> {
   return sourceKind === 'simulated' ? decodeReducedEnvelope : decodeApplicationEnvelope;
 }
 
@@ -55,7 +64,15 @@ export function createInputLoader(
     const response = await fetchInput(`${import.meta.env.BASE_URL}${asset.url}`, { signal, cache: 'no-cache' });
     if (!response.ok) throw missingAssetFailure('E_NETWORK', 'E_NETWORK');
     const text = await response.text();
-    const { network } = await decoderFor(asset.sourceKind)(text, asset.sha256);
+    // 坐标表是独立资产；封套没有声明它时保持缺坐标（例如旧数据或测试夹具）。
+    const reference = coordinateReferenceOf(text);
+    let coordinates: { text: string; sha256: string } | undefined;
+    if (reference !== null) {
+      const table = await fetchInput(`${import.meta.env.BASE_URL}${reference.url}`, { signal, cache: 'no-cache' });
+      if (!table.ok) throw missingAssetFailure('E_ASSET_MISSING', 'E_ASSET_MISSING');
+      coordinates = { text: await table.text(), sha256: reference.sha256 };
+    }
+    const { network } = await decoderFor(asset.sourceKind)(text, asset.sha256, coordinates);
     signal.throwIfAborted();
     return toOverview(network);
   };
@@ -83,7 +100,7 @@ function messageOf(error: unknown): string | null {
 
 /**
  * 浏览器本地存储（IndexedDB）打不开时浏览器抛出的是 DOMException，没有业务码。
- * 这类失败与网络无关：若落到下面的 E_NETWORK 兜底，界面会建议用户「检查连接」，永远修不好问题。
+ * 这类失败需要保留本地存储的排查建议。
  */
 const STORAGE_UNAVAILABLE_NAMES: ReadonlySet<string> = new Set([
   'SecurityError', 'InvalidStateError', 'NotSupportedError', 'UnknownError', 'QuotaExceededError',
@@ -109,8 +126,5 @@ export function errorFeedback(error: unknown): Readonly<{ code: string; message:
     // 该码的文案由加载器按「非安全上下文 / 浏览器不支持」生成，界面保留原因、只补可执行建议的兜底。
     return { code, message: messageOf(error) ?? CRYPTO_UNAVAILABLE_HINT, retryable: false };
   }
-  return { code, retryable: RETRYABLE_CODES.has(code), message: code === 'E_NETWORK' ? '数据未能加载，请检查连接后重试。'
-    : code === 'E_TIMEOUT' ? '加载超时，请重试。'
-      : code === 'E_ASSET_MISSING' ? '未找到数据资产，请运行 npm run prepare:assets 后重试。'
-        : '数据校验未通过，请重试；持续失败时请联系维护者。' };
+  return { code, retryable: RETRYABLE_CODES.has(code), message: '数据加载失败，请重试。' };
 }

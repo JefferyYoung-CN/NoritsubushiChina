@@ -2,9 +2,7 @@
  * Envelope boundary test on the synthetic demo dataset.
  *
  * The public repository ships a simulated (reduced) demo envelope only; the
- * real development envelope requires a licensed data root and is verified in
- * the private workspace. Reading the data root through NORITSU_DATA_ROOT keeps
- * the same test usable against an external licensed root, defaulting to demo/.
+ * test always reads the committed synthetic demo archive.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,10 +16,8 @@ import { buildDateView } from '../date-view.mjs';
 import { errorCode } from '../testing/fixtures.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url));
-const dataRoot = process.env.NORITSU_DATA_ROOT
-  ? resolve(repositoryRoot, process.env.NORITSU_DATA_ROOT)
-  : resolve(repositoryRoot, 'demo');
-const scenarioDirectory = join(dataRoot, 'scenarios', process.env.NORITSU_DEMO_SCENARIO ?? 'demo-reduced');
+const dataRoot = resolve(repositoryRoot, 'demo');
+const scenarioDirectory = join(dataRoot, 'scenarios', 'demo-reduced');
 
 const ARCHIVE_FILES = ['manifest.json', 'source-use.json', 'policies.json', 'reader-payload.json', 'LICENSE-OSM.md'];
 const ENVELOPE_KEYS = {

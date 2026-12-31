@@ -62,39 +62,43 @@ describe('组合框聚焦不再重复播报结果数（A 组）', () => {
   });
 });
 
-describe('未选查找方式时提示可被读到（B 组）', () => {
-  test('Tab 到两个方式按钮时，可访问描述解析到那句提示；选定后指针撤回', async () => {
+describe('查找方式按钮与查找区关联（B 组）', () => {
+  test('两个按钮始终指向查找区，选择前后均无已删除的描述引用', async () => {
     const wrapper = track(mount(NetworkBrowser, {
       props: { network: lookupNetwork(), onDate: ON_DATE, selectedLineId: '' },
     }));
     const buttons = wrapper.findAll('.modes button');
     expect(buttons).toHaveLength(2);
-    for (const button of buttons) {
-      const ids = (button.attributes('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
-      expect(ids.length).toBeGreaterThan(0);
-      const description = ids.map(id => wrapper.get(`#${id}`).text()).join(' ');
-      expect(description).toContain('请选择「按线路查找」或「按车站查找」');
-    }
-    await buttons[0].trigger('click');
-    // 选定后提示节点消失，描述指针一并撤掉，不会指向不存在的节点。
+    const finder = wrapper.get('#network-finder');
     expect(wrapper.find('#network-finder-hint').exists()).toBe(false);
-    expect(wrapper.get('.modes button').attributes('aria-describedby')).toBeUndefined();
-    expect(wrapper.find('.line-finder').exists()).toBe(true);
+    for (const button of buttons) {
+      expect(button.attributes('aria-controls')).toBe(finder.attributes('id'));
+      expect(button.attributes('aria-describedby')).toBeUndefined();
+    }
+    for (const button of buttons) {
+      await button.trigger('click');
+      expect(button.attributes('aria-describedby')).toBeUndefined();
+      expect(button.attributes('aria-controls')).toBe(finder.attributes('id'));
+      expect(finder.get('h3').text()).toBe(button.text());
+      expect(finder.find(button === buttons[0] ? '.line-finder' : '.station-finder').exists()).toBe(true);
+    }
   });
 });
 
 describe('多条记录的删除按钮可区分（C 组）', () => {
-  test('可访问名带端点与日期，视觉文案仍是「删除」', () => {
+  test('可访问名带端点与日期，视觉文案仍是「删除」', async () => {
     const record = (id: string, fromStationId: string, toStationId: string, occurredOn: string) =>
       ({ id, occurredOn, fromStationId, toStationId, note: '', vehicle: '' });
     const wrapper = track(mount(SavedRecordsPanel, { props: {
       network: fixtureNetwork(),
       facts: { basic: [record('r1', 'A', 'B', '2026-10-30'), record('r2', 'C', 'D', '2026-10-31')], advanced: [] },
     } }));
+    // 查看记录页默认展示乘车记录，先切到补录层再找基础记录行。
+    await wrapper.findAll('.layers button').find(button => button.text() === '补录')!.trigger('click');
     const deletes = wrapper.findAll('button').filter(button => button.text() === '删除');
     expect(deletes).toHaveLength(2);
     const names = deletes.map(button => button.attributes('aria-label'));
-    expect(names).toEqual(['删除 站A → 站B 2026-10-30 的记录', '删除 站C → 站D 2026-10-31 的记录']);
+    expect(names).toEqual(['删除 站C → 站D 2026-10-31 的记录', '删除 站A → 站B 2026-10-30 的记录']);
     expect(new Set(names).size).toBe(2);
     // 可访问名包含可见文字，读屏名称与视觉标签不冲突。
     for (const name of names) expect(name).toContain('删除');

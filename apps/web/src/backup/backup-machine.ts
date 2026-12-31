@@ -6,6 +6,8 @@
  * `finishImport` 完成，失败不会被吞掉。
  */
 
+import { recordLimitMessage } from '../records/record-commands';
+
 export type BackupPhase =
   | 'idle'
   | 'exporting'
@@ -108,7 +110,7 @@ export function isBusy(state: BackupState): boolean {
 }
 
 export function backupFileName(exportedOn: string): string {
-  return `noritsubushi-backup-${exportedOn}.json`;
+  return `railrecochina-backup-${exportedOn}.json`;
 }
 
 function codeOf(error: unknown): string | null {
@@ -137,9 +139,14 @@ export function describeBackupFailure(error: unknown): BackupFailure {
       // 版本不支持不等于文件损坏：文件可能来自更新版本的程序，必须先保住新版备份再升级或回退。
       return { code, message: '备份文件格式或版本不受支持，可能来自更新版本的程序；已整份拒绝，现有记录未改变。请先保留这份新版备份，升级到对应版本后再导入；如需回退，也请保留新版备份与本地数据副本。', retryable: false };
     case 'E_FORMAT':
-      // 底层（packages/application/backup.mjs）的 E_FORMAT 文案是英文（如 "Backup exceeds 5 MiB
-      // limit"），拼进界面会造成中英混排；这里固定中文，原始 message 只留在诊断侧。
-      return { code, message: '备份内容无效或超出体积上限；已整份拒绝。', retryable: false };
+      // 底层（packages/application/backup.mjs）的 E_FORMAT 文案是英文，拼进界面会造成中英混排；这里固定中文。
+      return { code, message: recordLimitMessage(error) ?? '备份内容无效；已整份拒绝。', retryable: false };
+    case 'E_TOO_LARGE':
+      return { code, message: '备份文件或单条记录超出体积上限，已整份拒绝；现有记录未改变。', retryable: false };
+    case 'E_DATE':
+      return { code, message: '备份文件中的日期或时间无效，已整份拒绝；现有记录未改变。', retryable: false };
+    case 'E_DUPLICATE':
+      return { code, message: '备份文件中存在重复的记录编号，已整份拒绝；现有记录未改变。', retryable: false };
     case 'E_CONFLICT':
       return { code, message: '记录已变化，导入预览过期；请重新选择备份文件。', retryable: true };
     case 'E_STORAGE':

@@ -19,7 +19,7 @@ export interface LabelCandidate {
   readonly text: string;
   readonly x: number;
   readonly y: number;
-  /** 越小越优先：0 选中、1 高亮、2 普通。 */
+  /** 越小越优先：0 选中、1 高亮、2 已到访、3 普通。 */
   readonly rank: number;
   readonly pointRadius?: number;
 }

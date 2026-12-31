@@ -4,6 +4,7 @@
 // A reduced package is not a real snapshot envelope; it is a deliberate offline
 // fixture whose `inherited_base_data_use` documents which real base it prunes.
 import { decodeReader } from './reader.mjs';
+import { attachCoordinates, decodeCoordinateTable, derivedFile } from './coordinate-table.mjs';
 import { BoundaryError, day, fields, independent, object, parseJson, requireValue, text } from './validation.mjs';
 import { sha256 } from './validation.mjs';
 
@@ -47,12 +48,13 @@ function rejectRealClaims(value, path) {
   }
 }
 
-async function verifiedFiles(envelope, manifest) {
+async function verifiedFiles(envelope, manifest, derived) {
   const files = object(manifest.files, 'manifest.files');
   const parts = {};
   for (const [key, filename] of Object.entries(FILES)) {
     const raw = text(envelope[key], key, 8 * 1024 * 1024);
-    const expected = object(files[filename], `manifest.files.${filename}`);
+    const expected = object(derivedFile(derived, filename, files[filename]),
+      derived === undefined || derived[filename] === undefined ? `manifest.files.${filename}` : `derived.${filename}`);
     requireValue(new TextEncoder().encode(raw).length === expected.bytes && await sha256(raw) === expected.sha256,
       'E_CHECKSUM', key, 'Inner reduced file digest differs');
     parts[key] = raw;
@@ -60,14 +62,14 @@ async function verifiedFiles(envelope, manifest) {
   return parts;
 }
 
-export async function decodeReducedEnvelope(input, expectedSha256) {
+export async function decodeReducedEnvelope(input, expectedSha256, coordinates) {
   text(input, 'envelope', 8 * 1024 * 1024);
   requireValue(typeof expectedSha256 === 'string' && /^[a-f0-9]{64}$/.test(expectedSha256) &&
     await sha256(input) === expectedSha256, 'E_CHECKSUM', 'envelope', 'Envelope digest differs');
   const envelope = parseJson(input, 'envelope');
   requireValue(envelope.schema_version === SCHEMA, 'E_SCHEMA', 'envelope.schema_version',
     'Unsupported reduced envelope version');
-  fields(envelope, ['schema_version', 'manifest', 'sourceUse', 'policies', 'reader', 'license'], [], 'envelope');
+  fields(envelope, ['schema_version', 'manifest', 'sourceUse', 'policies', 'reader', 'license'], ['derived'], 'envelope');
   const manifest = parsed(envelope.manifest, 'manifest');
   requireValue(manifest.schema_version === MANIFEST_SCHEMA, 'E_SCHEMA', 'manifest.schema_version',
     'Unsupported reduced scenario version');
@@ -87,7 +89,16 @@ export async function decodeReducedEnvelope(input, expectedSha256) {
       'Coverage window must fit inside the verified knowledge horizon');
   }
 
-  const parts = await verifiedFiles(envelope, manifest);
+  const derived = envelope.derived === undefined ? undefined : object(envelope.derived, 'derived');
+  if (derived !== undefined) {
+    fields(derived, [], ['reader-payload.json', 'coordinates', 'section_geometry'], 'derived');
+    if (derived.section_geometry !== undefined) {
+      const geometryRef = object(derived.section_geometry, 'derived.section_geometry');
+      fields(geometryRef, ['url', 'bytes', 'sha256'], [], 'derived.section_geometry');
+      text(geometryRef.url, 'derived.section_geometry.url', 2000);
+    }
+  }
+  const parts = await verifiedFiles(envelope, manifest, derived);
   const sourceUse = parsed(parts.sourceUse, 'sourceUse');
   requireValue(sourceUse.source_status === SIMULATED, 'E_SOURCE_STATUS', 'sourceUse.source_status',
     'Reduced input must be simulated');
@@ -118,10 +129,24 @@ export async function decodeReducedEnvelope(input, expectedSha256) {
   });
   requireValue(network.snapshotAsOf === manifest.snapshot_as_of, 'E_SOURCE_VERSION', 'manifest',
     'Reduced reader and manifest disagree on business identity');
+  const reference = derived?.coordinates === undefined ? null : object(derived.coordinates, 'derived.coordinates');
+  let published = network;
+  if (reference !== null) {
+    fields(reference, ['url', 'bytes', 'sha256'], [], 'derived.coordinates');
+    const url = text(reference.url, 'derived.coordinates.url', 2000);
+    requireValue(coordinates !== undefined && coordinates !== null && typeof coordinates === 'object' &&
+      reference.sha256 === coordinates.sha256, 'E_CHECKSUM', 'coordinates',
+    'Coordinate table is declared but its declared digest is missing or differs');
+    const table = await decodeCoordinateTable(coordinates.text, coordinates.sha256);
+    published = attachCoordinates(network, table, { url, sha256: reference.sha256 });
+  } else {
+    requireValue(coordinates === undefined || coordinates === null, 'E_FORMAT', 'coordinates',
+      'Envelope declares no coordinate table');
+  }
   return independent({
     kind: 'reduced-input',
     manifest: independent(manifest),
     dataUse: independent({ ...use, source_status: SIMULATED, release_ready: false }),
-    network,
+    network: published,
   });
 }

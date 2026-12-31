@@ -5,8 +5,9 @@
  * 原生 date 输入在分段（年/月/日）输入时会连续派发 change，中间态可能是
  * 0002-10-30 这类「格式完整但越界」的值。若每次 change 都提交、由父组件夹取边界
  * 后再把 :value 写回输入框，用户正在输入的年份就会被改写成边界值。
- * 这里只在完整合法（YYYY-MM-DD）且落在 [min, max] 内时 emit('change')；
- * 其余情况保留用户输入，失焦时再恢复为最后一次已提交的 value。
+ * 键盘分段输入只更新草稿，回车或离开控件时一次提交；日历点选仍即时提交。
+ * 只有完整合法（YYYY-MM-DD）且落在 [min, max] 内的日期才 emit('change')；
+ * 结束编辑时将无效草稿恢复为最后一次已提交的 value。
  *
  * 说明挂在控件整体（role="group"）上，不挂在 input 上：Chromium 的原生 date 输入
  * 由年/月/日三个 spinbutton 组成，读屏器会把 input 上的 aria-describedby 在每个分段上
@@ -42,11 +43,13 @@ const inputAttrs = computed(() => {
 const PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const committed = ref(props.value ?? '');
 const draft = ref(committed.value);
+let keyboardEditing = false;
 
 // 换页/换快照等外部来源改变权威值时同步控件；输入过程中父组件的 value 不变，draft 不被改写。
 watch(() => props.value, next => {
   committed.value = next ?? '';
   draft.value = committed.value;
+  keyboardEditing = false;
 });
 
 function inRange(value: string): boolean {
@@ -61,22 +64,52 @@ function onInput(event: Event): void {
 }
 
 function onChange(event: Event): void {
-  const next = (event.target as HTMLInputElement).value;
-  draft.value = next;
-  if (!inRange(next)) return;
+  const field = event.target as HTMLInputElement;
+  draft.value = field.value;
+  if (!keyboardEditing) commit(field);
+}
+
+function commit(field: HTMLInputElement): void {
+  const next = field.value;
+  if (!inRange(next) || next === committed.value) return;
   committed.value = next;
   emit('change', next);
 }
 
-function onBlur(): void {
-  if (!inRange(draft.value)) draft.value = committed.value;
+function finishEditing(event: Event): void {
+  const field = event.target as HTMLInputElement;
+  keyboardEditing = false;
+  commit(field);
+  draft.value = committed.value;
+  // 原生 date 可显示未完成的分段而 value 仍为空，需要直接写回以清掉残留。
+  field.value = committed.value;
+}
+
+function onKeydown(event: KeyboardEvent): void {
+  if (event.isComposing) return;
+  const field = event.target as HTMLInputElement;
+  // Chromium 的日历按钮在内部聚焦时只让宿主匹配 :focus-within，保留其原生激活。
+  if ((event.key === 'Enter' || event.key === ' ') && field.matches(':focus-within') && !field.matches(':focus')) {
+    keyboardEditing = false;
+    return;
+  }
+  if (event.altKey && event.key === 'ArrowDown') {
+    keyboardEditing = false;
+  } else if (event.key === 'Enter' && field.value !== committed.value) {
+    event.preventDefault();
+    finishEditing(event);
+  } else if (!event.altKey && !event.ctrlKey && !event.metaKey
+    && (/^\d$/.test(event.key) || ['ArrowUp', 'ArrowDown', 'Backspace', 'Delete', 'Home', 'End'].includes(event.key))) {
+    keyboardEditing = true;
+  }
 }
 </script>
 
 <template>
   <span class="date-field-group" role="group" :aria-describedby="describedBy">
     <input v-bind="inputAttrs" :id="id" type="date" :value="draft" :min="min" :max="max" :disabled="disabled"
-      @input="onInput" @change="onChange" @blur="onBlur" />
+      @input="onInput" @change="onChange" @blur="finishEditing" @keydown="onKeydown"
+      @pointerdown="keyboardEditing = false" />
   </span>
 </template>
 

@@ -3,12 +3,30 @@ import { foldedLoop, matchFoldedInterval } from './folded-loop.mjs';
 import { serviceAlignment } from './service-alignment.mjs';
 import { serviceCycle } from './simple-cycle.mjs';
 
-const validatedViews = new WeakSet();
+const validatedViews = new WeakMap();
 export const isDateView = view => validatedViews.has(view);
+// 只信建视图时验证过的网络，不接受保存命令自报的增站关系。
+export const networkForDateView = view => validatedViews.get(view);
 const previousDay = value => new Date(Date.parse(`${value}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
 
-export function closureForSection(section, network, onDate) {
-  return network.policies.closures.find(row => row.lineId === section.lineId && row.closedOn <= onDate &&
+/** 未选线路时只判断车站；已选线路的办客起日不能改变区间通行状态。 */
+export function passengerAvailable(network, stationId, onDate, { serviceLineId, physicalLineId } = {}, index) {
+  const periods = index ? index.passengerPeriodsByStation.get(stationId) : network.passengerPeriods;
+  const openings = index ? index.passengerOpeningsByStation.get(stationId) : network.passengerOpenings;
+  return !!periods?.some(row => row.stationId === stationId && row.kind === 'passenger' && active(row, onDate)) &&
+    !openings?.some(row => row.stationId === stationId && onDate < row.from &&
+      (row.serviceId === serviceLineId || row.lineId === physicalLineId));
+}
+
+/** 一次乘车只有首段上车、末段下车；中间接续点不构成乘降。 */
+export function passengerEndpointsAvailable(network, record, index) {
+  return passengerAvailable(network, record.fromStationId, record.occurredOn, { serviceLineId: record.serviceLineIds[0] }, index) &&
+    passengerAvailable(network, record.toStationId, record.occurredOn, { serviceLineId: record.serviceLineIds.at(-1) }, index);
+}
+
+export function closureForSection(section, network, onDate, index) {
+  const closures = index ? index.closuresByLine.get(section.lineId) : network.policies.closures;
+  return closures?.find(row => row.lineId === section.lineId && row.closedOn <= onDate &&
     (row.sectionIds === undefined || row.sectionIds.includes(section.id)));
 }
 
@@ -21,14 +39,23 @@ export function statisticalSections(network, onDate) {
   });
 }
 
-// Service membership may end during a temporary suspension before the physical
-// section is declared retired. Preserve the last jointly valid ownership date.
-export function serviceDateForSection(section, network, onDate) {
-  const closure = closureForSection(section, network, onDate);
-  if (!closure) return onDate;
-  const line = network.lines.find(row => row.id === section.lineId);
-  const dates = network.memberships.filter(row => row.sectionId === section.id).flatMap(member => {
-    const service = network.services.find(row => row.id === member.serviceId);
+function suspensionForSection(section, network, onDate, index) {
+  if (index) return index.suspensionsBySection.get(section.id)?.find(row => active(row, onDate));
+  return network.policies.suspensions.find(row => row.sectionIds.includes(section.id) && active(row, onDate));
+}
+
+// 临停期间运营成员有空档，统计与线路展示仍按停运前归属；能否乘坐另按当日状态判断。
+export function serviceDateForSection(section, network, onDate, index) {
+  const closure = closureForSection(section, network, onDate, index);
+  if (!closure) {
+    const suspension = suspensionForSection(section, network, onDate, index);
+    return suspension ? previousDay(suspension.from) : onDate;
+  }
+  // 永久关闭前也可能已临停，取最后一个共同有效的运营日。
+  const line = index ? index.linesById.get(section.lineId) : network.lines.find(row => row.id === section.lineId);
+  const members = index ? index.membershipsBySection.get(section.id) ?? [] : network.memberships.filter(row => row.sectionId === section.id);
+  const dates = members.flatMap(member => {
+    const service = index ? index.servicesById.get(member.serviceId) : network.services.find(row => row.id === member.serviceId);
     if (!line || !service) return [];
     const end = [closure.closedOn, member.until, section.until, line.until, service.until]
       .filter(value => value !== null).sort()[0];
@@ -38,35 +65,60 @@ export function serviceDateForSection(section, network, onDate) {
   return dates.sort().at(-1) ?? previousDay(closure.closedOn);
 }
 
-function topology(network, serviceId, onDate) {
-  const result = [];
-  for (const member of network.memberships.filter(row => row.serviceId === serviceId)) {
-    const section = network.sections.find(row => row.id === member.sectionId);
-    const closure = closureForSection(section, network, onDate);
-    const suspension = network.policies.suspensions.find(row => row.sectionIds.includes(section.id) &&
-      row.from <= onDate && (row.until === null || onDate < row.until));
-    const topologyDate = closure ? serviceDateForSection(section, network, onDate) : suspension ? previousDay(suspension.from) : onDate;
-    const line = network.lines.find(row => row.id === section.lineId);
-    const service = network.services.find(row => row.id === member.serviceId);
-    if (active(member, topologyDate) && active(section, topologyDate) && active(line, topologyDate) && active(service, topologyDate)) result.push(section);
+function serviceTopology(network, service, onDate, index) {
+  const key = onDate + service.id;
+  const cached = index?.serviceTopologies.get(key);
+  if (cached) return cached;
+  const members = index ? index.membershipsByService.get(service.id) ?? [] : network.memberships.filter(row => row.serviceId === service.id);
+  const byId = new Map();
+  for (const member of members) {
+    const section = index ? index.sectionsById.get(member.sectionId) : network.sections.find(row => row.id === member.sectionId);
+    const topologyDate = serviceDateForSection(section, network, onDate, index);
+    const line = index ? index.linesById.get(section.lineId) : network.lines.find(row => row.id === section.lineId);
+    if (active(member, topologyDate) && active(section, topologyDate) && active(line, topologyDate) && active(service, topologyDate)) {
+      byId.set(section.id, section);
+    }
   }
-  return [...new Map(result.map(row => [row.id, row])).values()];
+  const result = { sections: [...byId.values()], byId };
+  if (index) {
+    // 环线只看乘车日成员，不能沿用停运前的展示拓扑。
+    const scoped = { services: [service], lines: network.lines, memberships: members,
+      sections: members.map(row => index.sectionsById.get(row.sectionId)) };
+    result.cycle = serviceCycle(scoped, service.id, onDate);
+    index.serviceTopologies.set(key, result);
+  }
+  return result;
 }
 
-function findPath(sections, from, to, excluded = null) {
+function physicalTopology(network, line, onDate, index) {
+  const key = onDate + line.id;
+  const cached = index?.physicalTopologies.get(key);
+  if (cached) return cached;
+  const rows = index ? index.sectionsByLine.get(line.id) ?? [] : network.sections;
+  const sections = rows.filter(row => row.lineId === line.id && active(row, onDate));
+  const loop = effectiveFoldedLoop(network, line.id, onDate, index);
+  const result = { sections, loop };
+  index?.physicalTopologies.set(key, result);
+  return result;
+}
+
+function buildGraph(sections) {
   const graph = new Map();
   for (const section of sections) {
-    if (section.id === excluded) continue;
     for (const [start, end] of [[section.fromStationId, section.toStationId], [section.toStationId, section.fromStationId]]) {
       if (!graph.has(start)) graph.set(start, []);
       graph.get(start).push({ end, section });
     }
   }
+  return graph;
+}
+
+function findPath(graph, from, to, excluded = null) {
   const queue = [from];
   const parents = new Map([[from, null]]);
   for (let index = 0; index < queue.length && !parents.has(to); index++) {
     for (const edge of graph.get(queue[index]) ?? []) {
-      if (parents.has(edge.end)) continue;
+      if (edge.section.id === excluded || parents.has(edge.end)) continue;
       parents.set(edge.end, { start: queue[index], section: edge.section });
       queue.push(edge.end);
     }
@@ -87,8 +139,7 @@ function findPath(sections, from, to, excluded = null) {
  * 总有两条径路，它只会挑最短的一条并报 E_MULTIPATH，分不清用户所选方向，也会把合法的
  * 方向记录判成待处理。
  */
-function replaySections(sections, request) {
-  const memberById = new Map(sections.map(row => [row.id, row]));
+function replaySections(memberById, request) {
   let cursor = request.fromStationId;
   const route = [];
   for (const sectionId of request.sectionIds) {
@@ -127,12 +178,19 @@ function replayCycle(cycle, fromStationId, toStationId, sectionIds) {
   return null;
 }
 
-export function sectionStatus(section, network, onDate) {
-  const closure = closureForSection(section, network, onDate);
+export function sectionStatus(section, network, onDate, index) {
+  const closure = closureForSection(section, network, onDate, index);
   if (closure) return { status: 'retired', retiredOn: closure.closedOn };
-  const suspension = network.policies.suspensions.find(row => row.sectionIds.includes(section.id) &&
-    row.from <= onDate && (row.until === null || onDate < row.until));
-  return suspension ? { status: 'temporary' } : { status: 'operated' };
+  return suspensionForSection(section, network, onDate, index) ? { status: 'temporary' } : { status: 'operated' };
+}
+
+// 新行程保存和旧事实重算都以乘车日为准，统计归属日不能替代它。
+export function sectionAvailableForRide(section, network, onDate, index) {
+  if (!section || !active(section, onDate)) return false;
+  const line = index?.linesById.get(section.lineId);
+  const available = index ? line && active(line, onDate)
+    : network.lines.some(row => row.id === section.lineId && active(row, onDate));
+  return !!available && sectionStatus(section, network, onDate, index).status === 'operated';
 }
 
 /**
@@ -140,9 +198,9 @@ export function sectionStatus(section, network, onDate) {
  * 被废线截断的环线不再是「简单环」，折叠位置键与折叠区间校验都必须一起失效；
  * 这里只统一折叠判定，findPath 的取边范围仍维持既有语义（含当日 active 但永久废线的区间）。
  */
-export function effectiveFoldedLoop(network, lineId, onDate) {
+export function effectiveFoldedLoop(network, lineId, onDate, index) {
   const loop = foldedLoop(network, lineId, onDate);
-  if (!loop || loop.sections.some(row => sectionStatus(row, network, onDate).status === 'retired')) return null;
+  if (!loop || loop.sections.some(row => sectionStatus(row, network, onDate, index).status === 'retired')) return null;
   return loop;
 }
 
@@ -158,6 +216,73 @@ export function mileage(network, sections) {
   return { mileageStatus: incomplete ? 'incomplete' : absent.length ? 'not-provided' : 'available',
     statisticsBasis: incomplete || (absent.length && measured.length) ? 'unavailable' : absent.length ? 'sections' : 'metres',
     noMileageLabel: absent.length > 0, lengthMetres: absent.length ? null : measuredLength, mileageGroups };
+}
+
+function uniqueRoute(topology, request, storedService = false) {
+  const { fromStationId: from, toStationId: to } = request;
+  topology.graph ??= buildGraph(topology.sections);
+  const { graph } = topology;
+  const route = findPath(graph, from, to);
+  requireValue(route?.length, 'E_PATH', 'request', 'No route for date');
+  // 逐条排除原径路的边，只跳过该边，复用同一张邻接图。
+  requireValue(!route.some(row => findPath(graph, from, to, row.id)),
+    storedService ? 'E_PATH' : 'E_MULTIPATH', 'request',
+    storedService ? 'More than one route for date; stored sections cannot be verified' : 'More than one route for date');
+  if (request.sectionIds !== undefined) {
+    requireValue(Array.isArray(request.sectionIds) && request.sectionIds.length === route.length &&
+      route.every((row, i) => row.id === request.sectionIds[i]), 'E_PATH', 'request.sectionIds',
+      storedService ? 'Stored sections must match the unique path' : 'Explicit sections must match the unique physical path');
+  }
+  return route;
+}
+
+function resolveRoute(network, request, onDate, index) {
+  requireValue(onDate <= network.knowledgeThrough, 'E_DATE', 'request.onDate', 'Date exceeds verified business horizon');
+  const { physicalLineId, serviceLineId, fromStationId, toStationId, sectionIds } = request;
+  const explicit = sectionIds !== undefined;
+  if (physicalLineId) {
+    requireValue(serviceLineId === null, 'E_PATH', 'request', 'Choose a physical line or a service, not both');
+    const line = index ? index.linesById.get(physicalLineId) : network.lines.find(row => row.id === physicalLineId);
+    requireValue(line && active(line, onDate), 'E_PATH', 'request.physicalLineId', 'Physical line unavailable on date');
+    const topology = physicalTopology(network, line, onDate, index);
+    const { loop } = topology;
+    requireValue(fromStationId !== toStationId || (loop && explicit), 'E_PATH', 'request',
+      'Path endpoints must differ except a validated folded loop');
+    const route = loop && explicit ? matchFoldedInterval(loop, fromStationId, toStationId, sectionIds)
+      : uniqueRoute(topology, request);
+    requireValue(route, 'E_PATH', 'request.sectionIds', 'Path must be one interval of the folded loop');
+    // 停运造成的服务空档无法靠分段补录解决，不能当成换乘提示。
+    const aligned = serviceAlignment(network, physicalLineId, route.map(row => row.id), onDate).aligned;
+    const suspended = !aligned && route.some(row => suspensionForSection(row, network, onDate, index));
+    requireValue(aligned, suspended ? 'E_PATH' : 'E_SERVICE_ALIGN', 'request',
+      suspended ? 'Route temporarily suspended' : 'Path must align with a single service alignment');
+    return route;
+  }
+  if (fromStationId === null && toStationId === null && serviceLineId === null) return [];
+  const service = index ? index.servicesById.get(serviceLineId) : network.services.find(row => row.id === serviceLineId);
+  requireValue(service, 'E_PATH', 'request.serviceLineId', 'Service line unavailable');
+  const topology = serviceTopology(network, service, onDate, index);
+  requireValue(active(service, onDate) || topology.sections.some(row => sectionStatus(row, network, onDate, index).status !== 'operated'),
+    'E_PATH', 'request.serviceLineId', 'Service line unavailable on date');
+  if (!explicit) return uniqueRoute(topology, request);
+  const cycle = index ? topology.cycle : serviceCycle(network, service.id, onDate);
+  if (cycle) {
+    // 环线上最短径路不能区分走行方向，必须重放已存有序区间。
+    const route = replaySections(topology.byId, request);
+    requireValue(replayCycle(cycle, fromStationId, toStationId, sectionIds),
+      'E_PATH', 'request.sectionIds', 'Ride must follow one direction of the simple cycle');
+    return route;
+  }
+  requireValue(fromStationId !== toStationId, 'E_PATH', 'request', 'Same-station rides are only supported on a simple cycle');
+  requireValue(new Set(sectionIds).size === sectionIds.length,
+    'E_PATH', 'request.sectionIds', 'Non-cycle rides cannot repeat the same section');
+  return uniqueRoute(topology, request, true);
+}
+
+/** 映射入口已校验日历日期和每段乘车状态，这里只核对已存径路，不构建展示视图。 */
+export function validateRecordPath(network, request, index) {
+  requireValue(request.onDate >= '1997-01-01', 'E_DATE', 'request.onDate', 'Date precedes verified business range');
+  resolveRoute(network, request, request.onDate, index);
 }
 
 /**
@@ -187,77 +312,14 @@ export function mileage(network, sections) {
 export function buildDateView(network, request) {
   requireValue(request && typeof request === 'object', 'E_PATH', 'request', 'Path request is required');
   const onDate = day(request.onDate, 'request.onDate', '1997-01-01');
-  requireValue(onDate <= network.knowledgeThrough, 'E_DATE', 'request.onDate', 'Date exceeds verified business horizon');
-  let route = [];
-  if (!(request.fromStationId === null && request.toStationId === null && request.serviceLineId === null && !request.physicalLineId)) {
-    const explicit = request.sectionIds !== undefined;
-    if (request.physicalLineId) {
-      // 基础录入分支沿用既有规则：折叠环只认展开后的连续一段，其余按唯一物理径路。
-      requireValue(request.serviceLineId === null, 'E_PATH', 'request', 'Choose a physical line or a service, not both');
-      const line = network.lines.find(row => row.id === request.physicalLineId);
-      requireValue(line && active(line, onDate), 'E_PATH', 'request.physicalLineId', 'Physical line unavailable on date');
-      const sections = network.sections.filter(row => row.lineId === line.id && active(row, onDate));
-      const loop = effectiveFoldedLoop(network, request.physicalLineId, onDate);
-      requireValue(request.fromStationId !== request.toStationId || (loop && explicit), 'E_PATH', 'request',
-        'Path endpoints must differ except a validated folded loop');
-      if (loop && explicit) {
-        route = matchFoldedInterval(loop, request.fromStationId, request.toStationId, request.sectionIds);
-        requireValue(route, 'E_PATH', 'request.sectionIds', 'Path must be one interval of the folded loop');
-      } else {
-        route = findPath(sections, request.fromStationId, request.toStationId);
-        requireValue(route?.length, 'E_PATH', 'request', 'No route for date');
-        requireValue(!route.some(row => findPath(sections, request.fromStationId, request.toStationId, row.id)),
-          'E_MULTIPATH', 'request', 'More than one route for date');
-        if (explicit) requireValue(Array.isArray(request.sectionIds) &&
-          request.sectionIds.length === route.length && route.every((row, index) => row.id === request.sectionIds[index]),
-          'E_PATH', 'request.sectionIds', 'Explicit sections must match the unique physical path');
-      }
-      requireValue(serviceAlignment(network, request.physicalLineId, route.map(row => row.id), onDate).aligned,
-        'E_SERVICE_ALIGN', 'request', 'Path must align with a single service alignment');
-    } else {
-      const service = network.services.find(row => row.id === request.serviceLineId);
-      requireValue(service, 'E_PATH', 'request.serviceLineId', 'Service line unavailable');
-      const sections = topology(network, service.id, onDate);
-      requireValue(active(service, onDate) || sections.some(row => sectionStatus(row, network, onDate).status !== 'operated'),
-        'E_PATH', 'request.serviceLineId', 'Service line unavailable on date');
-      if (explicit) {
-        const cycle = serviceCycle(network, service.id, onDate);
-        if (cycle) {
-          // 环线上 findPath 只会给最短径路并判多径路，分不清方向：按已存区间重放核验。
-          route = replaySections(sections, request);
-          requireValue(replayCycle(cycle, request.fromStationId, request.toStationId, request.sectionIds),
-            'E_PATH', 'request.sectionIds', 'Ride must follow one direction of the simple cycle');
-        } else {
-          // 非简单环线没有「整圈/方向」语义，恢复既有口径：唯一径路核验 + 记录内区间不得重复。
-          // 同站起终点仍然拒绝（E_PATH），与改动前一致。
-          requireValue(request.fromStationId !== request.toStationId, 'E_PATH', 'request',
-            'Same-station rides are only supported on a simple cycle');
-          requireValue(new Set(request.sectionIds).size === request.sectionIds.length,
-            'E_PATH', 'request.sectionIds', 'Non-cycle rides cannot repeat the same section');
-          route = findPath(sections, request.fromStationId, request.toStationId);
-          requireValue(route?.length, 'E_PATH', 'request', 'No route for date');
-          // 多条径路时「已存区间」不构成可核验的唯一事实；错误码与原因都不新增。
-          requireValue(!route.some(row => findPath(sections, request.fromStationId, request.toStationId, row.id)),
-            'E_PATH', 'request', 'More than one route for date; stored sections cannot be verified');
-          requireValue(Array.isArray(request.sectionIds) && request.sectionIds.length === route.length &&
-            route.every((row, index) => row.id === request.sectionIds[index]),
-            'E_PATH', 'request.sectionIds', 'Stored sections must match the unique path');
-        }
-      } else {
-        route = findPath(sections, request.fromStationId, request.toStationId);
-        requireValue(route?.length, 'E_PATH', 'request', 'No route for date');
-        requireValue(!route.some(row => findPath(sections, request.fromStationId, request.toStationId, row.id)),
-          'E_MULTIPATH', 'request', 'More than one route for date');
-      }
-    }
-  }
+  const route = resolveRoute(network, request, onDate);
   const normalSections = route.filter(row => sectionStatus(row, network, onDate).status !== 'retired');
   const retiredSections = route.filter(row => sectionStatus(row, network, onDate).status === 'retired');
   const temporarySections = route.filter(row => sectionStatus(row, network, onDate).status === 'temporary');
   const stationIds = new Set(route.flatMap(row => [row.fromStationId, row.toStationId]));
   const stations = network.stations.filter(row => stationIds.has(row.id)).map(row => ({ ...row,
     name: network.names.find(name => name.stationId === row.id && active(name, onDate))?.name ?? null,
-    passengerAvailable: network.passengerPeriods.some(period => period.stationId === row.id && period.kind === 'passenger' && active(period, onDate)) }));
+    passengerAvailable: passengerAvailable(network, row.id, onDate, request) }));
   const retiredTopologyDates = [...new Set(retiredSections.map(section => previousDay(sectionStatus(section, network, onDate).retiredOn)))].sort();
   const view = freeze({ kind: 'date-view', snapshotId: network.snapshotId, sourceKind: network.sourceKind,
     sourceUse: network.sourceUse, attribution: network.attribution, releaseReady: false, onDate, serviceLineId: request.serviceLineId,
@@ -270,7 +332,7 @@ export function buildDateView(network, request) {
     retiredLengthMetres: mileage(network, retiredSections).lengthMetres,
     ...Object.fromEntries(Object.entries(mileage(network, route)).filter(([key]) => key !== 'lengthMetres')),
     retiredTopologyDates, retiredTopologyDate: retiredTopologyDates.length === 1 ? retiredTopologyDates[0] : null });
-  validatedViews.add(view);
+  validatedViews.set(view, network);
   return view;
 }
 

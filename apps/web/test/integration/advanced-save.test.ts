@@ -2,8 +2,10 @@ import { describe, expect, test } from 'vitest';
 import { advancedRecordWrite, isAdvancedRecordInput, runAdvancedSave } from '../../src/integration/advanced-save';
 import type { AdvancedRecordInput } from '../../src/advanced/panelTypes';
 import type { SaveState } from '../../src/integration/advanced-save';
+import { fixtureNetwork } from './fixtures';
 
 const READY: SaveState = { phase: 'ready', message: '', errorCode: null, retryable: false };
+const network = { ...fixtureNetwork(), snapshotId: 'snap-1' };
 
 function input(overrides: Partial<AdvancedRecordInput> = {}): AdvancedRecordInput {
   return {
@@ -41,6 +43,15 @@ describe('进阶记录写入的事实投影', () => {
 });
 
 describe('进阶保存状态机', () => {
+  test('选站后物理线路在乘车日已失效，即使区间和两端车站仍有效也不能写入', async () => {
+    const ended = { ...network, lines: network.lines.map(row => ({ ...row, until: '2024-06-10' })) };
+    const result = await runAdvancedSave({
+      addAdvancedRecord: async () => READY,
+      recalculate: async () => READY,
+    }, input(), ended);
+    expect(result).toMatchObject({ saved: false, recalculated: false, errorCode: 'E_PATH' });
+  });
+
   test('成功：先写入事实，再重算并报告统计已更新', async () => {
     const calls: string[] = [];
     const result = await runAdvancedSave({
@@ -52,14 +63,14 @@ describe('进阶保存状态机', () => {
         calls.push('calculate');
         return READY;
       },
-    }, input(), 'snap-1');
+    }, input(), network);
     expect(result.ok).toBe(true);
     expect(result.saved).toBe(true);
     expect(result.recalculated).toBe(true);
-    expect(result.message).toBe('进阶记录已保存，统计已更新。');
+    expect(result.message).toBe('乘车记录已保存，统计已更新。');
     expect(calls.length).toBe(2);
-    expect(calls[0].startsWith('write:record-')).toBe(true);
-    expect(calls[0].endsWith(':snap-1')).toBe(true);
+    expect(result.recordId).toMatch(/^[0-9a-f]{32}$/);
+    expect(calls[0]).toBe(`write:${result.recordId}:snap-1`);
     expect(calls[1]).toBe('calculate');
   });
 
@@ -71,7 +82,7 @@ describe('进阶保存状态机', () => {
         recalculated = true;
         return READY;
       },
-    }, input(), 'snap-1');
+    }, input(), network);
     expect(result.ok).toBe(false);
     expect(result.saved).toBe(false);
     expect(result.errorCode).toBe('E_CONFLICT');
@@ -84,11 +95,11 @@ describe('进阶保存状态机', () => {
     const result = await runAdvancedSave({
       addAdvancedRecord: async () => READY,
       recalculate: async () => ({ phase: 'error', message: '写入 IndexedDB 失败', errorCode: 'E_STORAGE', retryable: true }),
-    }, input(), 'snap-1');
+    }, input(), network);
     expect(result.ok).toBe(true);
     expect(result.saved).toBe(true);
     expect(result.recalculated).toBe(false);
-    expect(result.message).toBe('进阶记录已保存；统计重算失败：写入 IndexedDB 失败，可重试重算。');
+    expect(result.message).toBe('乘车记录已保存；统计重算失败：写入 IndexedDB 失败，可重试重算。');
   });
 
   test('字段不完整：直接拒绝且不调用端口', async () => {
@@ -99,10 +110,10 @@ describe('进阶保存状态机', () => {
         return READY;
       },
       recalculate: async () => READY,
-    }, { occurredOn: '2024-06-10' }, 'snap-1');
+    }, { occurredOn: '2024-06-10' }, network);
     expect(result.ok).toBe(false);
     expect(result.errorCode).toBe('E_FORMAT');
-    expect(result.message).toBe('进阶记录字段不完整，未保存。');
+    expect(result.message).toBe('乘车记录字段不完整，未保存。');
     expect(written).toBe(false);
   });
 
@@ -116,10 +127,10 @@ describe('进阶保存状态机', () => {
         return READY;
       },
       recalculate: async () => READY,
-    }, input(), 'snap-1', controller.signal);
+    }, input(), network, controller.signal);
     expect(result.ok).toBe(false);
     expect(result.errorCode).toBe('E_ABORT');
-    expect(result.message).toBe('已取消，未保存进阶记录。');
+    expect(result.message).toBe('已取消，未保存乘车记录。');
     expect(written).toBe(false);
   });
 
@@ -135,7 +146,7 @@ describe('进阶保存状态机', () => {
         recalculated = true;
         return READY;
       },
-    }, input(), 'snap-1', controller.signal);
+    }, input(), network, controller.signal);
     expect(result.saved).toBe(true);
     expect(result.recalculated).toBe(false);
     expect(result.errorCode).toBe('E_ABORT');

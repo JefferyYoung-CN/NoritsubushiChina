@@ -13,10 +13,13 @@ export interface TransitNetwork {
   readonly sourceKind: SourceKind;
   readonly attribution: string;
   readonly releaseReady: false;
+  /** Populated once the split coordinate table is merged; absent in raw reader output. */
+  readonly coordinateTable?: Readonly<{ url: string | null; sha256: string | null; attribution: string; licenseUrl: string }>;
   readonly sourceUse: Readonly<{
     internalTestOnly: boolean; evidenceKind: string; provider?: string;
     coordinateSystem?: string; licenseName?: string; licenseUrl?: string;
     upstreamObjectVersionsKnown?: boolean; remainingAcceptance?: readonly string[];
+    readonly preview?: Readonly<{ after: string; message: string }>;
   }>;
   readonly cities: readonly Readonly<{ id: string; name: string }>[];
   readonly operators: readonly Readonly<{ id: string; cityId: string | null; category?: 'national' | 'intercity' | 'urban' | 'unclassified'; name: string }>[];
@@ -26,6 +29,7 @@ export interface TransitNetwork {
   }>[];
   readonly lines: readonly Readonly<Period & {
     id: string; name: string; isLoop: boolean; foldStationId?: string | null;
+    readonly color?: string | null;
     directions: readonly Direction[];
   }>[];
   readonly sections: readonly Readonly<Period & {
@@ -38,6 +42,7 @@ export interface TransitNetwork {
   readonly memberships: readonly Readonly<Period & { serviceId: string; sectionId: string; sequence: number }>[];
   readonly names: readonly Readonly<Period & { stationId: string; name: string }>[];
   readonly passengerPeriods: readonly Readonly<Period & { stationId: string; kind: 'passenger' | 'non_passenger' }>[];
+  readonly passengerOpenings?: readonly Readonly<{ stationId: string; lineId: string; serviceId: string; from: string }>[];
   readonly events: readonly Readonly<{
     id: string; effectiveOn: string; kind: string;
     stationIds: readonly string[]; abolishedSectionIds: readonly string[];

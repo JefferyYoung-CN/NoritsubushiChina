@@ -21,6 +21,7 @@
 import { deriveCompletion } from '../../../../packages/application/completion.mjs';
 import { decodeFacts } from '../../../../packages/application/records.mjs';
 import { mapRecordFacts, PENDING_REASONS } from '../../../../packages/application/topology-mapping.mjs';
+import type { ThroughServicePair } from '../../../../packages/application/topology-mapping.mjs';
 import { day, requireValue } from '../../../../packages/application/validation.mjs';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 
@@ -29,7 +30,7 @@ export type PendingReason = (typeof PENDING_REASONS)[number];
 export interface ReviewedMapping {
   readonly snapshots: readonly string[];
   readonly stationSplits: readonly { readonly retiredStationId: string; readonly targetStationIds: readonly string[] }[];
-  readonly throughServicePairs: readonly (readonly [string, string])[];
+  readonly throughServicePairs: readonly ThroughServicePair[];
 }
 
 /** 未配置已批准复核数据时的安全默认值。 */

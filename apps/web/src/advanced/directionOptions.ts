@@ -8,7 +8,7 @@
  */
 import { planDirections } from '../../../../packages/application/direction-plan.mjs';
 import { serviceDirectionLabels } from '../../../../packages/application/direction-source.mjs';
-import { active } from '../../../../packages/application/validation.mjs';
+import { stationLabel } from './stationName';
 import type { PlannedLabel, RunDirection } from '../../../../packages/application/direction-plan.mjs';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 
@@ -26,14 +26,6 @@ export interface DirectionOption {
   readonly anchor: DirectionAnchor | null;
 }
 
-/** 业务日期上的站名显示名；未知站退回站 id，不抛错（方向只是显示层）。 */
-function stationNameAt(network: TransitNetwork, onDate: string, stationId: string): string {
-  const named = network.names.find((row) => row.stationId === stationId && active(row, onDate));
-  if (named) return named.name;
-  const station = network.stations.find((row) => row.id === stationId);
-  return station ? station.name : stationId;
-}
-
 /** 标签可用时的两项：文字用标签，锚点两端换成业务日期上的站名。形状不完整时返回 null。 */
 function labelledOptions(
   network: TransitNetwork,
@@ -46,8 +38,8 @@ function labelledOptions(
     if (!planned) return null;
     const anchor = planned.fromStationId !== null && planned.toStationId !== null
       ? Object.freeze({
-        fromName: stationNameAt(network, onDate, planned.fromStationId),
-        toName: stationNameAt(network, onDate, planned.toStationId),
+        fromName: stationLabel(network, planned.fromStationId, onDate),
+        toName: stationLabel(network, planned.toStationId, onDate),
       })
       : null;
     return Object.freeze({ direction, label: planned.label, anchor });
@@ -69,8 +61,8 @@ function genericOptions(
 ): readonly DirectionOption[] {
   const size = forward.length;
   const index = forward.indexOf(fromStationId);
-  const nextName = (step: number): string => stationNameAt(network, onDate,
-    forward[((index + step) % size + size) % size]);
+  const nextName = (step: number): string => stationLabel(network,
+    forward[((index + step) % size + size) % size], onDate);
   const ascending = nextName(1);
   const descending = nextName(-1);
   const sameName = ascending === descending;

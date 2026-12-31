@@ -1,5 +1,5 @@
 /**
- * 整圈目标（进阶环线录入，票 09）。
+ * 整圈目标（进阶环线录入）。
  *
  * 简单环线选定方向后，到站列表末项给出「回到起点 · 整圈（N 区间）」：起终点相同、
  * 沿所选方向绕一整圈，N 是当日该环的成员区间数。
@@ -9,7 +9,7 @@
  * serviceCycle 的环上站序给出，因此这里按站序从起点展开全部成员区间。
  */
 import { mileage, sectionStatus } from '../../../../packages/application/date-view.mjs';
-import { active } from '../../../../packages/application/validation.mjs';
+import { stationLabel } from './stationName';
 import type { RunDirection } from '../../../../packages/application/direction-plan.mjs';
 import type { SimpleCycle } from '../../../../packages/application/simple-cycle.mjs';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
@@ -17,13 +17,6 @@ import type { ReachableStation } from './chain';
 
 /** 整圈目标：与普通到站同形，只是站 id 等于本段起点，区间绕满一整圈。 */
 export type LoopTarget = ReachableStation;
-
-/** 业务日期上的站名显示名；未知站退回站 id（与 directionOptions 同口径）。 */
-function stationNameAt(network: TransitNetwork, onDate: string, stationId: string): string {
-  const named = network.names.find(row => row.stationId === stationId && active(row, onDate));
-  if (named) return named.name;
-  return network.stations.find(row => row.id === stationId)?.name ?? stationId;
-}
 
 /** 从起点沿 direction 绕满一圈的成员区间；起点不在当日环上时返回 null。 */
 export function loopSectionIds(cycle: SimpleCycle, fromStationId: string, direction: RunDirection): readonly string[] | null {
@@ -52,7 +45,7 @@ export function loopTarget(
   const normal = present.filter(row => sectionStatus(row, network, onDate).status !== 'retired');
   return Object.freeze({
     stationId: fromStationId,
-    stationName: stationNameAt(network, onDate, fromStationId),
+    stationName: stationLabel(network, fromStationId, onDate),
     sectionIds: Object.freeze(normal.map(row => row.id)),
     lengthMetres: mileage(network, normal).lengthMetres,
     routeAvailable: present.every(row => sectionStatus(row, network, onDate).status === 'operated'),

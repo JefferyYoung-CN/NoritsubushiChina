@@ -6,6 +6,7 @@
   "exports": {
     "./backup": { "types": "./backup.d.mts", "import": "./backup.mjs" },
     "./completion": { "types": "./completion.d.mts", "import": "./completion.mjs" },
+    "./coordinate-table": { "types": "./coordinate-table.d.mts", "import": "./coordinate-table.mjs" },
     "./date-view": { "types": "./date-view.d.mts", "import": "./date-view.mjs" },
     "./development-input": { "types": "./development-input.d.mts", "import": "./development-input.mjs" },
     "./direction-plan": { "types": "./direction-plan.d.mts", "import": "./direction-plan.mjs" },
@@ -17,6 +18,7 @@
     "./records": { "types": "./records.d.mts", "import": "./records.mjs" },
     "./reduced-input": { "types": "./reduced-input.d.mts", "import": "./reduced-input.mjs" },
     "./service-alignment": { "import": "./service-alignment.mjs" },
+    "./section-geometry": { "types": "./section-geometry.d.mts", "default": "./section-geometry.mjs" },
     "./simple-cycle": { "types": "./simple-cycle.d.mts", "import": "./simple-cycle.mjs" },
     "./topology-mapping": { "types": "./topology-mapping.d.mts", "import": "./topology-mapping.mjs" },
     "./validation": { "types": "./validation.d.mts", "import": "./validation.mjs" }

@@ -1,8 +1,7 @@
 import { decodeReader } from './reader.mjs';
+import { ATTRIBUTION, attachCoordinates, decodeCoordinateTable, derivedFile } from './coordinate-table.mjs';
 import { BoundaryError, array, day, fields, independent, object, parseJson, requireValue, text } from './validation.mjs';
 import { sha256 } from './validation.mjs';
-
-const ATTRIBUTION = '© OpenStreetMap contributors · https://www.openstreetmap.org/copyright';
 
 function parsed(value, field) {
   if (typeof value === 'string') {
@@ -117,6 +116,15 @@ function decodeDevelopmentInput(bundle) {
     requireValue(from <= to && to <= manifest.knowledge_through, 'E_SOURCE_VERSION', 'manifest.coverage',
       'Coverage window must fit inside the verified knowledge horizon');
   }
+  // 局部复核只扩展内测可选日期，不能把公告未定的安排说成全网已核。
+  let preview;
+  if (manifest.partial_preview !== undefined) {
+    const scope = object(manifest.partial_preview, 'manifest.partial_preview');
+    const after = day(scope.after, 'manifest.partial_preview.after');
+    requireValue(manifest.coverage_from <= after && after < manifest.coverage_to,
+      'E_SOURCE_VERSION', 'manifest.partial_preview.after', 'Preview must extend the original coverage');
+    preview = { after, message: text(scope.message, 'manifest.partial_preview.message', 300) };
+  }
   const dataUse = checkDataUse(parsed(bundle.dataUse ?? bundle['data-use.json'], 'dataUse'), manifest);
   const reader = parsed(bundle.reader ?? bundle['reader-payload.json'], 'reader');
   const suspensions = parsed(bundle.suspensions, 'suspensions');
@@ -126,6 +134,7 @@ function decodeDevelopmentInput(bundle) {
   const network = decodeReader(reader, { snapshotId: manifest.snapshot_id, sourceKind: dataUse.source_status,
     knowledgeThrough: manifest.knowledge_through, policies, attribution: dataUse.attribution.text,
     sourceUse: { provider: dataUse.coordinates.provider, coordinateSystem: dataUse.coordinates.coordinate_system,
+      ...(preview && { preview }),
       evidenceKind: dataUse.coordinates.evidence_kind, licenseName: dataUse.license.name, licenseUrl: dataUse.license.url,
       upstreamObjectVersionsKnown: false, internalTestOnly: true, remainingAcceptance: [...dataUse.remaining_acceptance] } });
   requireValue(network.snapshotAsOf === manifest.snapshot_as_of &&
@@ -135,7 +144,7 @@ function decodeDevelopmentInput(bundle) {
   return independent({ kind: 'development-input', manifest: independent(manifest), dataUse: independent(dataUse), network });
 }
 
-export async function decodeApplicationEnvelope(input, expectedSha256) {
+export async function decodeApplicationEnvelope(input, expectedSha256, coordinates) {
   text(input, 'envelope', 5 * 1024 * 1024);
   requireValue(typeof expectedSha256 === 'string' && /^[a-f0-9]{64}$/.test(expectedSha256) &&
     await sha256(input) === expectedSha256, 'E_CHECKSUM', 'envelope', 'Envelope digest differs');
@@ -145,18 +154,46 @@ export async function decodeApplicationEnvelope(input, expectedSha256) {
   const envelopeManifest = parsed(envelope.manifest, 'manifest');
   requireValue(envelopeManifest.source_status !== 'simulated', 'E_SOURCE_STATUS', 'manifest.source_status',
     'Development input must be real-internal-test');
-  fields(envelope, ['schema_version', 'manifest', 'dataUse', 'reader', 'suspensions', 'license'], ['closureReview'], 'envelope');
+  fields(envelope, ['schema_version', 'manifest', 'dataUse', 'reader', 'suspensions', 'license'],
+    ['closureReview', 'derived'], 'envelope');
   requireValue(envelope.schema_version === 'phase1.application-input.v1', 'E_SCHEMA', 'envelope.schema_version', 'Unsupported envelope version');
   const manifest = envelopeManifest;
   const files = object(manifest.files, 'manifest.files');
+  // The published own-data payload is a derivation of the archived files: the stripped
+  // reader has its own declared digest, while every other file keeps the archive digest
+  // that the section-closure review is bound to. `derived` therefore overrides only the
+  // filenames it names and never weakens the source archive record.
+  const derived = envelope.derived === undefined ? undefined : object(envelope.derived, 'derived');
+  if (derived !== undefined) {
+    fields(derived, [], ['reader-payload.json', 'coordinates', 'section_geometry'], 'derived');
+    if (derived.section_geometry !== undefined) {
+      const geometryRef = object(derived.section_geometry, 'derived.section_geometry');
+      fields(geometryRef, ['url', 'bytes', 'sha256'], [], 'derived.section_geometry');
+      text(geometryRef.url, 'derived.section_geometry.url', 2000);
+    }
+  }
   for (const [key, filename] of Object.entries({ dataUse: 'data-use.json', reader: 'reader-payload.json',
     suspensions: 'suspensions.json', license: 'LICENSE-OSM.md' })) {
     const raw = text(envelope[key], key, 4 * 1024 * 1024);
-    const expected = object(files[filename], `manifest.files.${filename}`);
+    const expected = object(derivedFile(derived, filename, files[filename]),
+      derived === undefined || derived[filename] === undefined ? `manifest.files.${filename}` : `derived.${filename}`);
     requireValue(new TextEncoder().encode(raw).length === expected.bytes && await sha256(raw) === expected.sha256,
       'E_CHECKSUM', key, 'Inner file digest differs');
   }
-  return decodeDevelopmentInput(envelope);
+  const reference = derived?.coordinates === undefined ? null : object(derived.coordinates, 'derived.coordinates');
+  if (reference === null) {
+    requireValue(coordinates === undefined || coordinates === null, 'E_FORMAT', 'coordinates',
+      'Envelope declares no coordinate table');
+    return decodeDevelopmentInput(envelope);
+  }
+  fields(reference, ['url', 'bytes', 'sha256'], [], 'derived.coordinates');
+  const url = text(reference.url, 'derived.coordinates.url', 2000);
+  requireValue(coordinates !== undefined && coordinates !== null && typeof coordinates === 'object' &&
+    reference.sha256 === coordinates.sha256, 'E_CHECKSUM', 'coordinates',
+  'Coordinate table is declared but its declared digest is missing or differs');
+  const table = await decodeCoordinateTable(coordinates.text, coordinates.sha256);
+  const decoded = decodeDevelopmentInput(envelope);
+  return Object.freeze({ ...decoded, network: attachCoordinates(decoded.network, table, { url, sha256: reference.sha256 }) });
 }
 
 export { ATTRIBUTION };

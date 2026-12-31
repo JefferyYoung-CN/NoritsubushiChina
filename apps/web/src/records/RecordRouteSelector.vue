@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * 基础记录的选择器（票 03/04/05/07）：持有唯一行程状态，按规格顺序摆放
- * 「标题 → 起终点回显行 → 手动选站 → 线路图 → 区间摘要 → 查看本次所选路径」。
+ * 「标题 → 起终点回显行 → 手动选站 → 线路图 → 查看本次所选路径」。
  *
  * 线路图与视图模型映射在 `integration/RouteDiagramPanel.vue`；这里只负责状态机、
  * 手动候选、回显行与焦点时序（含票 07 的跳过落点与三条焦点规则）。状态仍只有一份：`modelValue`。
@@ -40,10 +40,6 @@ const selectedView = computed(() => {
   const result = buildPhysicalTrip(props.network, { ...props.modelValue, onDate: props.onDate });
   return result.ok ? result.view : null;
 });
-const preview = computed(() => {
-  const view = selectedView.value;
-  return view ? `所选路径共 ${view.normalSections.length} 个区间${view.fromStationId === view.toStationId ? '（完整一圈）' : ''}，可展开核对途经站后保存。` : '';
-});
 /**
  * 本次所选的有效行程区间：与保存用的是同一个 `buildPhysicalTrip`（业务解析只有它一份），
  * 不进完乘派生。不复用上面的 `selectedView`——那个 computed 只服务环线预览的现有行为。
@@ -68,7 +64,8 @@ const pathNames = computed(() => {
 });
 const destinations = computed(() => physicalDestinations(props.network, props.onDate, props.modelValue.physicalLineId, props.modelValue.fromStationId));
 const locked = computed(() => props.disabled || !props.available);
-const UNREACHABLE_MESSAGE = '该站与出发站不属于同一趟车（可能需要中途换乘），请分两次录入。';
+const UNREACHABLE_MESSAGE = '无法录入此行程，可能需要分两次录入。';
+const DESTINATION_SELECTED = '已选择到达站，可填写备注并保存。';
 const diagramFeedback = ref<{ positionKey: string; text: string } | null>(null);
 // 环线不标「到不了」；非环线只把「不在 physicalDestinations 里」的办客站标灰。
 const unreachableKeys = computed(() => {
@@ -80,8 +77,7 @@ const unreachableKeys = computed(() => {
 
 /**
  * 手动下拉的主文本直接用站序派生的 display_label（日期有效、最小充分消歧）：
- * 与图上、无障碍名同源，因此三处同名。副说明固定为「城市 · 站码」，只用于补充检索，
- * 保证按站名、城市、站码都仍能搜到。
+ * 与图上、无障碍名同源，因此三处同名。副说明只显示城市名，支持按站名、城市检索。
  */
 const manualOrigins = computed(() => stations.value.map(row => ({ id: row.id, label: row.label, description: row.description })));
 const manualDestinations = computed(() => destinations.value.map(row => ({ id: row.id, label: row.label, description: row.description })));
@@ -96,7 +92,6 @@ const destinationClear = ref<HTMLButtonElement | null>(null);
 const manualToggle = ref<HTMLButtonElement | null>(null);
 const tripSection = ref<HTMLElement | null>(null);
 const echoText = ref<HTMLElement | null>(null);
-const summaryRow = ref<HTMLElement | null>(null);
 
 /** 用户自助展开/收起：焦点始终回到「手动选站」按钮；自动收起不走这里，也不抢焦点。 */
 async function toggleManual(): Promise<void> {
@@ -114,10 +109,9 @@ async function clearEcho(endpoint: 'from' | 'to'): Promise<void> {
   echoText.value?.focus();
   notice.value = endpoint === 'from' ? '已清除出发站与到达站。' : '已清除到达站。';
 }
-/** 跳过整张线路图：有区间摘要行就落到摘要行，否则落到「选择乘车区间」区块并播报。 */
+/** 跳过整张线路图时聚焦「选择乘车区间」区块并播报。 */
 async function skipDiagram(): Promise<void> {
   await nextTick();
-  if (summaryRow.value) { summaryRow.value.focus(); return; }
   tripSection.value?.focus();
   notice.value = '已跳过线路图，当前在「选择乘车区间」。';
 }
@@ -142,7 +136,7 @@ function destination(stationId: string): void {
   }
   diagramFeedback.value = null;
   emit('update:modelValue', { ...props.modelValue, toStationId: stationId });
-  notice.value = stationId ? '已选择到达站，可填写备注并保存。' : '请重新选择到达站。';
+  notice.value = stationId ? DESTINATION_SELECTED : '请重新选择到达站。';
 }
 /**
  * 图上点选与下拉共用同一份 modelValue：先设出发，再设到达；点已选出发清两端，
@@ -170,6 +164,7 @@ function selectStation(positionKey: string): void {
  * 清空到达站不触发任何收起或焦点移动。
  */
 watch(() => props.modelValue.toStationId, async (to, previous) => {
+  if (!to && notice.value === DESTINATION_SELECTED) notice.value = '';
   if (!to || to === previous || locked.value) return;
   if (!destinations.value.some(row => row.id === to)) return;
   const wasOpen = manualOpen.value;
@@ -202,7 +197,6 @@ watch(() => [props.modelValue.physicalLineId, props.modelValue.fromStationId,
   <section v-if="modelValue.physicalLineId" ref="tripSection" class="trip" aria-labelledby="trip-title" tabindex="-1">
     <div class="section-head">
       <h2 id="trip-title"><span class="step-num" aria-hidden="true">2</span>选择乘车区间</h2>
-      <p class="section-lead">沿线车站按当日有效顺序排列；先选出发站，再选到达站。</p>
     </div>
 
     <div class="endpoint-echo" aria-label="已选起终点">
@@ -215,18 +209,17 @@ watch(() => [props.modelValue.physicalLineId, props.modelValue.fromStationId,
       </div>
     </div>
 
-    <p v-if="!stations.length" role="status">该线路当日没有可办客的车站，请核对日期或选择其他线路。</p>
+    <p v-if="!stations.length" role="status">该线路当日没有可选站点，请核实线路名和日期</p>
     <div class="manual">
       <button ref="manualToggle" type="button" class="manual__toggle" :aria-expanded="manualOpen"
         aria-controls="manual-stations" :disabled="locked" @click="toggleManual">手动选站</button>
       <div v-if="manualOpen" id="manual-stations" class="manual__body">
         <SearchSelect id="record-origin" label="出发站" :model-value="modelValue.fromStationId" :options="manualOrigins"
-          :disabled="locked" describedby="origin-help" placeholder="输入站名、城市或站码选择出发站"
+          :disabled="locked" placeholder="输入站名或城市选择出发站"
           @search="origin('')" @update:model-value="origin" />
-        <p id="origin-help" class="note">只列出所选物理线路当日的办客车站；可按站名、城市或站码搜索。</p>
         <SearchSelect id="record-destination" label="到达站"
           :model-value="modelValue.toStationId" :options="manualDestinations" :disabled="locked || !modelValue.fromStationId"
-          describedby="destination-help" placeholder="输入站名、城市或站码选择到达站"
+          describedby="destination-help" placeholder="输入站名或城市选择到达站"
           @search="destination('')" @update:model-value="destination" />
         <p id="destination-help" class="note" role="status">{{ !modelValue.fromStationId ? '请先选择出发站。'
           : !destinations.length ? '没有可保存的到达站；可能没有与出发站同属同一趟车的办客站，或停运、多条可能径路，请核对日期或选择其他线路。'
@@ -242,9 +235,7 @@ watch(() => [props.modelValue.physicalLineId, props.modelValue.fromStationId,
       :completion="completion" :selected-section-ids="selectedSectionIds" :can-recalculate="canRecalculate"
       :disabled="locked" @select="selectStation" @skip="skipDiagram" @recalculate="emit('recalculate')" />
 
-    <p v-if="loop" class="note callout" role="note">环线在{{ foldName }}展开：{{ foldName }}（起端）→沿线各站→{{ foldName }}（末端）。
-      跨过{{ foldName }}的乘坐请分两段录入；两端{{ foldName }}之间表示完整一圈。起端、末端是列表位置，不是行车方向。</p>
-    <p v-if="preview" ref="summaryRow" class="interval-summary" role="status" tabindex="-1">{{ preview }}</p>
+    <p v-if="loop" class="note callout" role="note">环线已自动展开，跨过{{ foldName }}的乘坐请分两次录入。</p>
     <details v-if="selectedView">
       <summary>查看本次所选路径</summary>
       <p class="note">{{ pathNames.join(' → ') }}</p>
@@ -267,6 +258,5 @@ watch(() => [props.modelValue.physicalLineId, props.modelValue.fromStationId,
 summary { min-height: 44px; cursor: pointer; color: var(--brand); font-size: .9rem; }
 .note { margin: 0; color: var(--ink-2); overflow-wrap: anywhere; }
 .callout { padding: .6rem .8rem; background: var(--warn-soft); color: var(--warn-ink); border-left: 3px solid #d1a24a; border-radius: 0 var(--radius-1) var(--radius-1) 0; }
-.interval-summary { margin: .25rem 0 0; padding: .65rem .85rem; background: var(--ok-soft); border: 1px solid #b7d3c0; border-radius: var(--radius-1); color: var(--ok-ink); font-size: .9rem; font-weight: 500; }
 .notice-line { padding: .1rem 0; }
 </style>

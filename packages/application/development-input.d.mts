@@ -5,5 +5,13 @@ export interface DevelopmentInput {
   readonly dataUse: Readonly<Record<string, unknown>>;
   readonly network: TransitNetwork;
 }
+export interface PublishedCoordinateTable {
+  readonly text: string;
+  readonly sha256: string;
+}
 export const ATTRIBUTION: string;
-export function decodeApplicationEnvelope(input: string, expectedSha256: string): Promise<DevelopmentInput>;
+export function decodeApplicationEnvelope(
+  input: string,
+  expectedSha256: string,
+  coordinates?: PublishedCoordinateTable,
+): Promise<DevelopmentInput>;

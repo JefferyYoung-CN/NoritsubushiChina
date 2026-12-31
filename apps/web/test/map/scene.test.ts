@@ -31,7 +31,7 @@ describe('禁用态：缺坐标或没有站点', () => {
   it('没有站点时给出空状态说明，不画任何图形', () => {
     const scene = unavailableScene({ network: makeNetwork(), ...BASE });
     expect(scene.reason).toBe('empty');
-    expect(scene.message).toContain('没有可展示的车站');
+    expect(scene.message).toBe('当前选择范围内无可展示内容。');
     expect('frame' in scene).toBe(false);
   });
 
@@ -45,7 +45,8 @@ describe('禁用态：缺坐标或没有站点', () => {
     const scene = unavailableScene({ network, ...BASE });
     expect(scene.reason).toBe('missing-coordinate');
     expect(scene.missingStationIds).toEqual(['s2']);
-    expect(scene.message).toContain('缺少可信的经纬度坐标');
+    expect(scene.stationCount).toBe(2);
+    expect(scene.message).toBe('');
     // 绝不伪造坐标：禁用态不产出任何投影或点位。
     expect('stations' in scene).toBe(false);
   });
@@ -169,4 +170,17 @@ describe('区间状态推导（复用 date-view 的 sectionStatus）', () => {
     });
     expect(scene.sections).toEqual([]);
   });
+});
+
+it('independent multi-point geometry retains line color and missing tracks stay straight', () => {
+  const base = twoStationNetwork();
+  const network = { ...base, lines: base.lines.map(line => ({ ...line, color: '#123456' })) };
+  const sectionGeometry = new Map([['sec1', [[10, 20], [10.5, 21], [11, 20]] as const]]);
+  const scene = readyScene({ network, ...BASE, sectionGeometry });
+  expect(scene.sections[0].points).toHaveLength(3);
+  expect(scene.sections[0]).toMatchObject({ geometryState: 'osm-track', lineColor: '#123456' });
+  expect(scene.geometrySummary).toEqual({ total: 1, trackCount: 1, fallbackCount: 0 });
+  const fallback = readyScene({ network, ...BASE, sectionGeometry: new Map() });
+  expect(fallback.sections[0].geometryState).toBe('fallback-straight');
+  expect(fallback.sections[0].points).toHaveLength(2);
 });

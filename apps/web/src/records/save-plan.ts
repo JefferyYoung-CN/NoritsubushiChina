@@ -7,6 +7,7 @@
  */
 import { planBasicSplit } from '../../../../packages/application/records.mjs';
 import type { DateView } from '../../../../packages/application/date-view.mjs';
+import type { ReviewedMapping } from '../../../../packages/application/topology-mapping.mjs';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 import { labelOf } from './labels';
 import type { RecordSummaryInput } from './record-commands';
@@ -38,13 +39,12 @@ export interface LastSave {
 /**
  * 预览计划；没有可用径路时不显示。
  *
- * 旧记录的摘要可能缺 `sectionIds`（只有起终点）：领域侧按「未覆盖」处理，
- * 这里先过滤掉，避免把无法证明的覆盖当成已记录。
+ * 保留来源和完整路径。领域侧和保存命令使用相同的增站映射与审核名单。
  */
-export function basicSavePlan(view: DateView | null, basic: readonly RecordSummaryInput[]): BasicSavePlan | null {
+export function basicSavePlan(view: DateView | null, basic: readonly RecordSummaryInput[],
+  reviewed?: ReviewedMapping): BasicSavePlan | null {
   if (!view || view.empty || !view.routeAvailable) return null;
-  const recorded = basic.flatMap(record => (record.sectionIds ? [{ sectionIds: record.sectionIds }] : []));
-  return planBasicSplit(view, recorded);
+  return planBasicSplit(view, basic, reviewed);
 }
 
 function runLabels(runs: readonly BasicRun[], network: TransitNetwork): string {
@@ -61,6 +61,6 @@ export function describeSavePlan(plan: BasicSavePlan, network: TransitNetwork): 
 export function describeSavedPlan(lastSave: LastSave, network: TransitNetwork): string {
   if (lastSave.runs.length === 0) return '本次区间全部此前已记录，未产生新记录。';
   const labels = runLabels(lastSave.runs, network);
-  if (lastSave.runs.length === 1) return `基础记录已保存：${labels}。`;
-  return `基础记录已拆分为 ${lastSave.runs.length} 段保存：${labels}。`;
+  if (lastSave.runs.length === 1) return `补录已保存：${labels}。`;
+  return `补录已拆分为 ${lastSave.runs.length} 段保存：${labels}。`;
 }

@@ -85,7 +85,7 @@ describe('运营商和运营线路的物理区间集合', () => {
   test('开通前日期无任何分组；空线网也不伪造零值行', () => {
     const network = dimensionNetwork();
     expect(buildDimensionStatistics(network, dimensionCompletion(network, '1997-01-01', [], [])))
-      .toEqual({ onDate: '1997-01-01', snapshotId: network.snapshotId, operators: [], lines: [], physicalLines: [], grouped: { operators: [], lines: [], physicalLines: [] } });
+      .toEqual({ network, onDate: '1997-01-01', snapshotId: network.snapshotId, operators: [], lines: [], physicalLines: [], grouped: { operators: [], lines: [], physicalLines: [] } });
     const empty = { ...network, services: [], memberships: [], sections: [] };
     expect(buildDimensionStatistics(empty, dimensionCompletion(empty)).lines).toEqual([]);
   });
@@ -134,7 +134,7 @@ describe('运营商和运营线路的物理区间集合', () => {
     const scope = { basis: 'mileage', area: 'all', includeRetired: false, dimension: 'operators' } as const;
     const rows = statisticsRows(result.statistics, scope, cityNames, dimensions);
     expect(rows[0].denominator).toBe(kind === 'absent' ? '无里程' : '—');
-    expect(rows[0].note).toContain(kind === 'absent' ? '无里程' : '里程不完整');
+    expect(rows[0].note).toBe('部分区段缺少里程数据，暂按区间数统计');
     expect(statisticsRows(result.statistics, { ...scope, basis: 'sections' }, cityNames, dimensions)[0].denominator).toBe('2 个区间');
   });
 

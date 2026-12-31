@@ -26,7 +26,7 @@ describe('本地存储打不开时的诊断（C07）', () => {
   test('带业务码的错误不被改写，普通网络失败仍是 E_NETWORK', () => {
     expect(errorFeedback({ code: 'E_STORAGE', message: '本地存储写入失败' }).code).toBe('E_STORAGE');
     expect(errorFeedback(new TypeError('Failed to fetch')).code).toBe('E_NETWORK');
-    expect(errorFeedback(new TypeError('Failed to fetch')).message).toContain('检查连接');
+    expect(errorFeedback(new TypeError('Failed to fetch')).message).toBe('数据加载失败，请重试。');
   });
 });
 

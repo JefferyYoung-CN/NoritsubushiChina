@@ -1,7 +1,7 @@
 /**
  * 「整线分段有序区间」派生：把当日有效物理区间整理成图与选站共用的走线顺序。
  *
- * 纯函数，不依赖 Vue/DOM。规则来源：票 10「分叉线路（Y 形）与断线在线路图上的表达」：
+ * 纯函数，不依赖 Vue/DOM。分叉线路（Y 形）与断线在线路图上的表达：
  * - 废线区间不参与，临时停运只影响区间状态、不影响顺序；
  * - 环线用 foldedLoop 展开、末端独立位置键，不套用西/北定头；折叠不成立的环线退回分段派生；
  * - 非环线每个连通段独立成蛇，蛇身取经过分岔站的最长路径，其余臂从分岔站拐出；
@@ -9,7 +9,7 @@
  * - 不办客的中间站保留位置但不画点；段间接缝只标「无区间」，不写推测原因；
  * - 拓扑不是树（未折叠闭环、平行区间、复杂分岔）时按确定性 DFS 降级，不静默丢站、不重复位置。
  */
-import { effectiveFoldedLoop, sectionStatus } from '../../../../packages/application/date-view.mjs';
+import { effectiveFoldedLoop, passengerAvailable, sectionStatus } from '../../../../packages/application/date-view.mjs';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 import { active } from '../../../../packages/application/validation.mjs';
 import { buildStationLabels } from './labels';
@@ -249,11 +249,8 @@ export function physicalRouteSequence(network: TransitNetwork, onDate: string, l
   const sections = physicalSections(network, lineId, onDate);
   if (sections.length === 0) return { topology: 'tree', positions: [], sections: [], segments: [], arms: [], gaps: [] };
   const labels = buildStationLabels(network, onDate);
-  const passengerStations = new Set(network.passengerPeriods
-    .filter(period => period.kind === 'passenger' && active(period, onDate))
-    .map(period => period.stationId));
   const labelOf = (stationId: string): string => labels.get(stationId)?.label ?? fallbackLabel(network, onDate, stationId);
-  const drawsPoint = (stationId: string): boolean => passengerStations.has(stationId);
+  const drawsPoint = (stationId: string): boolean => passengerAvailable(network, stationId, onDate, { physicalLineId: lineId });
 
   const loop = physicalLoop(network, lineId, onDate);
   if (loop) {

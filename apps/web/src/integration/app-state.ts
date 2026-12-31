@@ -6,21 +6,26 @@
  */
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 
-export type ActiveView = 'records' | 'saved' | 'stats' | 'backup' | 'advanced';
+export type ActiveView = 'records' | 'saved' | 'stats' | 'map' | 'backup' | 'advanced';
 
 export interface ViewEntry {
   readonly id: ActiveView;
   readonly label: string;
-  /** 进入该视图所需的最小前提，用于 aria 与禁用原因。 */
+  /** 进入该视图所需的最小前提。 */
   readonly needs: 'network' | 'workspace' | 'workspace+trip';
 }
 
+/**
+ * 导航固定六个视图，顺序即键盘左右切换顺序（「乘车记录」为首屏主视图）。
+ * 「补录」（原基础记录）保留原职责，只降低视觉优先级，入口不隐藏、不随构建环境变化。
+ */
 export const VIEWS: readonly ViewEntry[] = Object.freeze([
-  Object.freeze({ id: 'records' as const, label: '基础记录', needs: 'workspace' as const }),
-  Object.freeze({ id: 'saved' as const, label: '已保存', needs: 'workspace' as const }),
+  Object.freeze({ id: 'advanced' as const, label: '乘车记录', needs: 'workspace' as const }),
+  Object.freeze({ id: 'saved' as const, label: '查看记录', needs: 'workspace' as const }),
   Object.freeze({ id: 'stats' as const, label: '统计', needs: 'workspace' as const }),
-  Object.freeze({ id: 'backup' as const, label: '备份', needs: 'workspace' as const }),
-  Object.freeze({ id: 'advanced' as const, label: '进阶', needs: 'workspace' as const }),
+  Object.freeze({ id: 'map' as const, label: '地图', needs: 'workspace' as const }),
+  Object.freeze({ id: 'records' as const, label: '补录', needs: 'workspace' as const }),
+  Object.freeze({ id: 'backup' as const, label: '数据管理', needs: 'workspace' as const }),
 ]);
 
 export const EARLIEST_DATE = '1997-01-01';
@@ -29,7 +34,7 @@ export function isActiveView(value: unknown): value is ActiveView {
   return typeof value === 'string' && VIEWS.some(view => view.id === value);
 }
 
-/** 键盘左右切换与 roving tabindex 共用：越界回绕，未知值从记录页起算。 */
+/** 键盘左右切换与 roving tabindex 共用：越界回绕，未知值按首屏视图起算。 */
 export function stepView(current: ActiveView, delta: number): ActiveView {
   const index = VIEWS.findIndex(view => view.id === current);
   const start = index < 0 ? 0 : index;
@@ -38,15 +43,14 @@ export function stepView(current: ActiveView, delta: number): ActiveView {
 }
 
 export function viewLabel(view: ActiveView): string {
-  return VIEWS.find(row => row.id === view)?.label ?? '记录';
+  return VIEWS.find(row => row.id === view)?.label ?? VIEWS[0]!.label;
 }
 
 export interface ViewAvailability {
   readonly enabled: boolean;
-  readonly reason: string;
 }
 
-/** 视图可用性：缺网络/缺工作区/缺日期视图时给出可读原因，而不是进入空白页。 */
+/** 视图可用性：缺网络、工作区或日期视图时禁用对应入口。 */
 export function viewAvailability(
   view: ActiveView,
   context: {
@@ -58,26 +62,26 @@ export function viewAvailability(
   },
 ): ViewAvailability {
   const entry = VIEWS.find(row => row.id === view);
-  if (entry === undefined) return { enabled: false, reason: '未知视图' };
+  if (entry === undefined) return { enabled: false };
   if (entry.needs === 'workspace' && !context.workspaceOpen) {
-    return { enabled: false, reason: '本地工作区尚未打开，无法进入' };
+    return { enabled: false };
   }
   if (entry.needs === 'workspace+trip' && !context.workspaceOpen) {
-    return { enabled: false, reason: '本地工作区尚未打开，无法进入' };
+    return { enabled: false };
   }
   if (entry.needs === 'workspace+trip' && !context.hasTrip) {
-    return { enabled: false, reason: '请先选择日期与起终点，构建当天的乘车视图' };
+    return { enabled: false };
   }
-  if (!context.hasNetwork) return { enabled: false, reason: '数据尚未加载完成' };
+  if (!context.hasNetwork) return { enabled: false };
   const snapshotAvailable = context.snapshotAvailable !== false;
   if (!snapshotAvailable && view !== 'backup') {
-    return { enabled: false, reason: '所选日期没有覆盖它的已验证快照；请改回覆盖范围内的日期，当前仍生效的快照保持不变' };
+    return { enabled: false };
   }
-  return { enabled: true, reason: '' };
+  return { enabled: true };
 }
 
 /**
- * 日期边界：不早于 1997-01-01，不晚于快照的业务知识截止日（已验证范围）。
+ * 日期边界：不早于 1997-01-01，不晚于快照的业务知识截止日。
  * 越界时夹到边界并给出说明，绝不让统计去猜未来数据。
  */
 export function clampDate(onDate: string, network: Pick<TransitNetwork, 'knowledgeThrough'> | null): string {
@@ -141,6 +145,24 @@ export function dateBounds(window: CoverageWindow | null, onDate: string): DateB
   return { min, max, onDate: current, atMin: current === min, atMax: current === max };
 }
 
+/** 上海日历的明天；在 UTC 日历上加一天，避免浏览器本地时区影响。 */
+export function shanghaiTomorrow(now: Date = new Date()): string {
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(now);
+  const tomorrow = new Date(`${today}T00:00:00Z`);
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  return tomorrow.toISOString().slice(0, 10);
+}
+
+/** 乘车录入同时受快照覆盖上界和上海明天限制，浏览日期不使用此上界。 */
+export function rideDateLimit(max: string, now: Date = new Date()): string {
+  const tomorrow = shanghaiTomorrow(now);
+  return max < tomorrow ? max : tomorrow;
+}
+
+export function rideDateError(date: string, max: string): string {
+  return date > max ? `乘车日期不能晚于 ${max}（上海时间最晚可选明天），记录未保存。` : '';
+}
+
 /** 浏览器本地时区的「今天」，格式 YYYY-MM-DD；不用 toISOString，避免 UTC 偏移把日期算成前一天。 */
 export function localToday(now: Date = new Date()): string {
   const pad = (value: number): string => `${value}`.padStart(2, '0');
@@ -160,41 +182,24 @@ export function defaultDate(
   return clampDate(today, network);
 }
 
-/**
- * 来源标签：顶栏常显，切到记录/统计页也不消失。
- * 模拟（重建）封套固定标注「模拟数据 · 仅用于场景验证」。
- */
-export function sourceLabel(sourceKind: string): string {
-  return sourceKind === 'simulated' ? '模拟数据 · 仅用于场景验证'
-    : sourceKind === 'real-regression' ? '真实回归子集 · 内部测试'
-      : '真实数据 · 仅限内部测试';
-}
-
 export interface EnvelopeNoticeInput {
-  /** 当前封套的来源类别；只有模拟（重建）封套需要额外提示。 */
+  readonly preview?: TransitNetwork['sourceUse']['preview'];
   readonly sourceKind: string;
-  readonly snapshotId: string;
   /** 用户当前查看的业务日期。 */
   readonly onDate: string;
-  /** 当前封套自己声明的覆盖窗口，不是所有已加载包的并集。 */
-  readonly coverage: { readonly from: string; readonly to: string } | null;
 }
 
-/**
- * 「这页数据从哪来、覆盖你查的日期没有」——模拟（重建）封套的固定提示。
- * 真实封套沿用面板里的来源标签，返回 null，不重复堆叠文案。
- * 覆盖窗口两端都是含端日；窗口外仍可能停留在旧快照上，所以提示必须自己说清。
- */
+/** 真实封套仅在选中日期落在局部复核期时显示限制。 */
 export function envelopeNotice(input: EnvelopeNoticeInput): string | null {
-  if (input.sourceKind !== 'simulated') return null;
-  const snapshotId = input.snapshotId || '未知快照';
-  const date = input.onDate || '所选日期';
-  const coverage = input.coverage;
-  if (!coverage) {
-    return `本页数据来自模拟重建封套 ${snapshotId}，这份封套没有声明覆盖范围，无法确认它是否覆盖 ${date}；页面上的线路、车站与区间数量只用于场景验证。`;
-  }
-  const covered = input.onDate.length > 0 && input.onDate >= coverage.from && input.onDate <= coverage.to;
-  return covered
-    ? `本页数据来自模拟重建封套 ${snapshotId}，覆盖 ${coverage.from} 至 ${coverage.to}；你查看的 ${date} 在覆盖范围内，页面上的车站、区间与线路都取自这份重建快照，不代表真实运营。`
-    : `本页数据来自模拟重建封套 ${snapshotId}，只覆盖 ${coverage.from} 至 ${coverage.to}；你查看的 ${date} 不在覆盖范围内，这一页的数量与统计不能作为依据。`;
+  if (input.sourceKind === 'simulated') return null;
+  return input.preview && input.onDate > input.preview.after ? input.preview.message : null;
 }
+
+export const PAGE_COPY: Readonly<Record<ActiveView, { readonly title: string; readonly lead: string }>> = {
+  advanced: { title: '乘车记录', lead: '' },
+  saved: { title: '查看记录', lead: '' },
+  map: { title: '地图', lead: '' },
+  stats: { title: '统计', lead: '' },
+  records: { title: '补录', lead: '补录功能仅用于快速完善完乘情况，不建议日常使用。' },
+  backup: { title: '数据管理', lead: '' },
+};

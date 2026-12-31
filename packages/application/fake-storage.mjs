@@ -2,7 +2,7 @@ import { BoundaryError, canonical, fields, independent, requireValue, text } fro
 import { decodeFacts } from './records.mjs';
 
 const completionInput = facts => canonical(Object.fromEntries(Object.entries(facts).map(([layer, rows]) =>
-  [layer, rows.map(({ note, vehicle, vehicleDetails, ...row }) => row)])));
+  [layer, rows.map(({ note, vehicle, vehicleDetails, vehicleRef, rideDetails, ...row }) => row)])));
 
 // In-memory test adapter. The runtime adapter uses an IndexedDB transaction that
 // must compare revision and replace the whole set together.

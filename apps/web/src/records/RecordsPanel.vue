@@ -5,6 +5,7 @@
  */
 import { computed, nextTick, ref, watch } from 'vue';
 import type { DateView } from '../../../../packages/application/date-view.mjs';
+import type { ReviewedMapping } from '../../../../packages/application/topology-mapping.mjs';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 import {
   commandFromDraft,
@@ -20,6 +21,7 @@ import { labelOf } from './labels';
 const props = defineProps<{
   network: TransitNetwork;
   view: DateView | null;
+  reviewed?: ReviewedMapping;
   facts: { readonly basic: readonly RecordSummaryInput[]; readonly advanced: readonly RecordSummaryInput[] };
   busy?: boolean;
   /**
@@ -44,9 +46,10 @@ const summary = ref<HTMLElement | null>(null);
  * 完全重复时没有新记录，备注不清空，避免让用户以为输入已被采纳。
  */
 watch(() => props.savedRecordId, id => {
-  if (id !== submitted.value?.id) return;
+  // 切页后由全局横幅重试保存，重新挂载的面板没有本地提交信息。
+  if (!id || (submitted.value && id !== submitted.value.id)) return;
   const lastSave = props.lastSave ?? null;
-  localMessage.value = lastSave ? describeSavedPlan(lastSave, props.network) : '基础记录已保存。';
+  localMessage.value = lastSave ? describeSavedPlan(lastSave, props.network) : '补录已保存。';
   if ((lastSave === null || lastSave.runs.length > 0) && note.value === submitted.value?.note) {
     note.value = '';
   }
@@ -70,7 +73,9 @@ const routeReady = computed(() => props.view !== null && props.view.routeAvailab
  * 预览只在确有已记录段时出现，常态录入不重复「本次区间」摘要；[role="status"] 不参与提交拦截。
  */
 const savePreview = computed(() => {
-  const plan = basicSavePlan(props.view, props.facts.basic);
+  // 工作区可能先发布新记录、再返回保存回执，期间不把刚提交的区间当成重复输入。
+  if (props.busy && submitted.value) return '';
+  const plan = basicSavePlan(props.view, props.facts.basic, props.reviewed);
   if (!plan || plan.covered === 0) return '';
   return describeSavePlan(plan, props.network);
 });
@@ -82,9 +87,11 @@ const routeHint = computed(() => {
 });
 const feedback = computed(() => props.alert?.message ?? localMessage.value);
 const feedbackRetryable = computed(() => props.alert?.retryable ?? false);
+const showForm = computed(() => props.view !== null || !feedback.value);
 
-watch(() => props.view, () => {
-  localMessage.value = '';
+watch(() => props.view, view => {
+  // 保存成功清空起终点后仍保留回执；选好下一区间时再清除。
+  if (view) localMessage.value = '';
 });
 
 function submit(): void {
@@ -102,32 +109,33 @@ function submit(): void {
 </script>
 
 <template>
-  <section class="records" aria-labelledby="records-title" tabindex="-1">
-    <div class="section-head">
-      <h2 id="records-title"><span class="step-num" aria-hidden="true">3</span>备注并保存</h2>
-      <p class="section-lead">这里只录入基础完乘；链式行程请使用「进阶」标签。</p>
-    </div>
-    <p class="summary-line">
-      <span class="summary-line__label">本次区间</span>
-      <strong>{{ routeHint }}</strong>
-    </p>
-    <p v-if="savePreview" class="save-preview" role="status">{{ savePreview }}</p>
+  <section class="records" :aria-labelledby="showForm ? 'records-title' : undefined" tabindex="-1">
+    <template v-if="showForm">
+      <div class="section-head">
+        <h2 id="records-title"><span class="step-num" aria-hidden="true">3</span>备注并保存</h2>
+      </div>
+      <p class="summary-line">
+        <span class="summary-line__label">本次区间</span>
+        <strong>{{ routeHint }}</strong>
+      </p>
+      <p v-if="savePreview" class="save-preview" role="status">{{ savePreview }}</p>
 
-    <form class="form" @submit.prevent="submit">
-      <label for="record-note">备注（可选）</label>
-      <input id="record-note" v-model="note" :disabled="busy" maxlength="2000"
-        :aria-invalid="problems.length > 0" aria-describedby="record-problems" />
-      <div class="form-actions">
-        <button type="submit" class="primary" :disabled="busy || problems.length > 0 || !routeReady">保存记录</button>
-      </div>
-      <!-- role="alert" 必须放在容器上：直接给 <ul> 会覆盖列表语义，<li> 也失去 list 父级（axe listitem）。 -->
-      <div v-if="problems.length > 0" id="record-problems" ref="summary" class="problems" role="alert"
-        tabindex="-1">
-        <ul>
-          <li v-for="problem in problems" :key="problem">{{ problem }}</li>
-        </ul>
-      </div>
-    </form>
+      <form class="form" @submit.prevent="submit">
+        <label for="record-note">备注（可选）</label>
+        <input id="record-note" v-model="note" :disabled="busy" maxlength="2000" @input="localMessage = ''"
+          :aria-invalid="problems.length > 0" aria-describedby="record-problems" />
+        <div class="form-actions">
+          <button type="submit" class="primary" :disabled="busy || problems.length > 0 || !routeReady">保存记录</button>
+        </div>
+        <!-- role="alert" 必须放在容器上：直接给 <ul> 会覆盖列表语义，<li> 也失去 list 父级（axe listitem）。 -->
+        <div v-if="problems.length > 0" id="record-problems" ref="summary" class="problems" role="alert"
+          tabindex="-1">
+          <ul>
+            <li v-for="problem in problems" :key="problem">{{ problem }}</li>
+          </ul>
+        </div>
+      </form>
+    </template>
 
     <p v-if="feedback" class="feedback" role="status" aria-live="polite">{{ feedback }}</p>
     <!-- 保存失败的「重试保存」在全局横幅；这里只保留原有的重算入口，避免一个按钮兼两种语义。 -->

@@ -1,4 +1,5 @@
 import type { TransitNetwork } from './reader.mjs';
+import type { PublishedCoordinateTable } from './development-input.mjs';
 
 export interface ReducedInput {
   readonly kind: 'reduced-input';
@@ -10,4 +11,5 @@ export interface ReducedInput {
 export declare function decodeReducedEnvelope(
   input: string,
   expectedSha256: string,
+  coordinates?: PublishedCoordinateTable,
 ): Promise<ReducedInput>;

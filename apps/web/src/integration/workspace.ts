@@ -3,7 +3,7 @@
  *
  * 为什么不直接用 `records/session.ts`：它的 `calculate()` 固定调用
  * `recalculate(port, network, onDate)`（默认 compute = calculateCompletion），没有注入点；
- * 而它是正在评审的既有模块，本次不改它。这里按同一套 application 端口 API 组合出会话，
+ * 这里按同一套 application 端口 API 组合出会话，
  * 只多一件事：重算时传入 `createMappedCompute()`。运行路径不得回落到 fake-storage。
  *
  * 状态形状与 SessionState 对齐（phase/message/errorCode/retryable/snapshot），便于 App
@@ -15,8 +15,9 @@ import { createIdbBackend } from '../../../../packages/application/idb-storage.m
 import { createRecordApplication } from '../../../../packages/application/records.mjs';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 import type { BasicSavePlan, RecordMetadata } from '../../../../packages/application/records.mjs';
-import type { RecordSummaryInput } from '../records/record-commands';
+import { recordLimitMessage, type RecordSummaryInput } from '../records/record-commands';
 import type { LastSave } from '../records/save-plan';
+import type { CalculationState } from '../stats/calculation';
 import { createMappedCompute, EMPTY_REVIEWED } from './completion';
 import type { CompletionResult } from './completion';
 import type { AdvancedRecordWrite } from './advanced-save';
@@ -37,52 +38,30 @@ export interface WorkspaceFailureInfo {
 }
 
 /**
- * E_STORAGE 这句文案原本只按「保存记录」写，重算统计写入失败时也照念「记录未保存」（实测）。
- * 按操作给出稳定中文结果，用户才能对上自己刚才做的事。
- */
-const STORAGE_OUTCOME: Readonly<Record<WorkspaceOperation, string>> = Object.freeze({
-  open: '无法打开本地存储',
-  'save-basic': '记录未保存',
-  'save-advanced': '记录未保存',
-  remove: '记录未删除',
-  edit: '修改未保存',
-  calculate: '统计结果未更新',
-  import: '导入未完成',
-});
-
-/**
  * 存储层把 QuotaExceededError 包成 BoundaryError('E_STORAGE') 并拼上原始英文 cause 文案，
  * 直接透传会把 `IndexedDB transaction failed: The quota has been exceeded.` 显示给用户（实测）。
  * 因此按错误码给出稳定的中文文案；未识别的错误才回落到原始 message/兜底文案。
  */
 export function failureMessage(code: string | undefined, error: unknown, fallback: string,
-  operation: WorkspaceOperation = 'save-basic'): string {
+  operation?: WorkspaceOperation): string {
   switch (code) {
-    case 'E_STORAGE':
-      return operation === 'open'
-        ? '无法打开本地存储；请检查浏览器是否允许本页使用 IndexedDB 后重试。'
-        : `本地存储写入失败，${STORAGE_OUTCOME[operation]}；请检查浏览器存储空间后重试。`;
-    case 'E_ABORT':
-      // 重算的 E_ABORT 来自输入变化（代数围栏），不是用户取消，笼统说「操作已取消」会误导。
-      return operation === 'calculate'
-        ? '统计输入已变化，统计结果未更新；请重新计算。'
-        : '操作已取消，未写入任何数据。';
+    case 'E_STORAGE': return '无法调用本地浏览器存储，请检查后重试。';
+    case 'E_ABORT': return '统计状态异常，请重新计算。';
     case 'E_CONFLICT': return '数据已被其他写入修改，本次操作未生效；请刷新后重试。';
     case 'E_DUPLICATE': return '记录编号重复，本次操作未生效；请重试。';
     case 'E_REFERENCE': return '引用的数据已不存在，本次操作未生效；请刷新后重试。';
-    case 'E_FORMAT': return '数据格式不合法，本次操作未生效。';
+    case 'E_FORMAT': return recordLimitMessage(error, operation) ?? '数据格式不合法，本次操作未生效。';
+    case 'E_TOO_LARGE': return '数据或备份超出大小上限，本次操作未生效。';
+    case 'E_CHECKSUM': return '文件校验和不符，可能已损坏或被修改，本次操作未生效。';
+    case 'E_SCHEMA': return '文件格式或版本不受支持，本次操作未生效。';
+    case 'E_DATE': return '日期或时间格式无效，本次操作未生效。';
     default: return error instanceof Error && error.message.length > 0 ? error.message : fallback;
   }
 }
 
 export type WorkspacePhase = 'idle' | 'opening' | 'ready' | 'error';
 
-export interface StoredCalculation {
-  readonly status: 'pending' | 'running' | 'ready' | 'failed';
-  readonly generation: number;
-  readonly context: { readonly onDate: string; readonly snapshotId: string; readonly inputRevision?: number } | null;
-  readonly error: string | null;
-}
+export type StoredCalculation = CalculationState;
 
 export interface WorkspaceSnapshot {
   readonly revision: number;
@@ -229,10 +208,10 @@ export function createWorkspace(options: WorkspaceOptions = {}): Workspace {
       try {
         backend = backend ?? createIdbBackend({ indexedDB: options.indexedDB });
         port = await backend.open({ tenantId, profileId });
-        records = createRecordApplication(port);
+        records = createRecordApplication(port, options.reviewedFor);
         return ready();
       } catch (error) {
-        return fail(error, '无法打开本地存储，请检查浏览器是否允许 IndexedDB。', 'open');
+        return fail(error, '无法调用本地浏览器存储，请检查后重试。', 'open');
       } finally {
         opening = null;
       }
@@ -259,7 +238,7 @@ export function createWorkspace(options: WorkspaceOptions = {}): Workspace {
     async addRecord(view, command) {
       try {
         const outcome = await records!.add(view, command);
-        // 只有基础录入会按区间扣除拆分；进阶记录走 addAdvanced，不产生拆分回执。
+        // 只有补录会按区间扣除拆分；乘车记录走 addAdvanced，不产生拆分回执。
         return ready(command.layer === 'basic' ? toLastSave(outcome.plan) : null);
       } catch (error) {
         return fail(error, '保存记录失败', 'save-basic');
@@ -270,7 +249,7 @@ export function createWorkspace(options: WorkspaceOptions = {}): Workspace {
         await records!.addAdvanced(record);
         return ready();
       } catch (error) {
-        return fail(error, '保存进阶记录失败', 'save-advanced');
+        return fail(error, '保存乘车记录失败', 'save-advanced');
       }
     },
     async removeRecord(layer, id) {
@@ -300,8 +279,8 @@ export function createWorkspace(options: WorkspaceOptions = {}): Workspace {
     },
     async exportBackup(exportedOn) {
       const current = requirePort();
-      const text = await encodeBackup(current.read().facts, exportedOn);
-      return { text, filename: `noritsubushi-backup-${exportedOn}.json` };
+      const text = await encodeBackup(current.read().facts);
+      return { text, filename: `railrecochina-backup-${exportedOn}.json` };
     },
     async previewImport(text) {
       return prepareImport(requirePort(), text);

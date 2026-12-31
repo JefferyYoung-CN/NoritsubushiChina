@@ -2,6 +2,9 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { failureMessage } from '../src/integration/workspace';
+import { describeBackupFailure } from '../src/backup/backup-machine';
+import { decodeFacts } from '../../../packages/application/records.mjs';
+import { ApiClientError } from '../src/cloud/api-client';
 import { describeCalculation } from '../src/stats/calculation';
 import StatsPanel from '../src/stats/StatsPanel.vue';
 import RecordsPanel from '../src/records/RecordsPanel.vue';
@@ -10,14 +13,85 @@ import BackupPanel from '../src/backup/BackupPanel.vue';
 import PendingList from '../src/advanced/PendingList.vue';
 import App from '../src/App.vue';
 import { fixtureNetwork } from './integration/fixtures';
+import { trackFocusInput } from '../src/focus-input';
 
 const source = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
 
+describe('keyboard focus indication', () => {
+  test('pointer focus stays quiet while typing, navigation restores keyboard indication, and cleanup removes listeners', () => {
+    const input = document.createElement('input');
+    document.body.append(input);
+    const stop = trackFocusInput(document);
+    const mode = () => document.documentElement.getAttribute('data-focus-input');
+    try {
+      input.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      input.focus();
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }));
+      expect(document.activeElement).toBe(input);
+      expect(mode()).toBe('pointer');
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true }));
+      expect(mode()).toBeNull();
+      input.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      expect(mode()).toBeNull();
+      for (const type of ['checkbox', 'radio']) {
+        input.type = type;
+        input.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+        expect(mode()).toBeNull();
+      }
+    } finally {
+      stop();
+      input.remove();
+    }
+    document.dispatchEvent(new Event('pointerdown'));
+    expect(mode()).toBeNull();
+  });
+});
+
 describe('storage error mapping', () => {
+  test('每层超限在工作区和备份预览显示明确上限', () => {
+    const message = '单层记录数超出上限（每层最多 50,000 条），本次操作未生效。';
+    for (const path of [
+      'facts.basic', 'facts.advanced', 'basicRecords', 'mapping.facts.basic', 'mapping.facts.advanced',
+      '$.records.basic', '$.records.advanced', '$.manifest.counts.basic', '$.manifest.counts.advanced', '$.manifest.counts.total',
+    ]) {
+      const error = new ApiClientError('Record count exceeds limit', 'E_FORMAT', 400, path, 'test');
+      expect(failureMessage(error.code, error, '兜底')).toBe(message);
+      expect(describeBackupFailure(error).message).toBe(message);
+    }
+    const decodeMessage = (advanced: unknown) => {
+      try { decodeFacts({ basic: [], advanced }); }
+      catch (error) { return failureMessage('E_FORMAT', error, '兜底'); }
+      throw new Error('应拒绝无效记录层');
+    };
+    expect(decodeMessage(Array(50001))).toBe(message);
+    expect(decodeMessage('非数组')).toBe('数据格式不合法，本次操作未生效。');
+  });
+  test('云端保存可凭整层路径识别超限，导入时同一格式错误不误报', () => {
+    const error = new ApiClientError('请求格式不正确', 'E_FORMAT', 400, '$.records.advanced', 'req-1');
+    expect(failureMessage(error.code, error, '兜底', 'save-advanced')).toBe('单层记录数超出上限（每层最多 50,000 条），本次操作未生效。');
+    expect(failureMessage(error.code, error, '兜底', 'import')).toBe('数据格式不合法，本次操作未生效。');
+  });
+  test('字段缺失、计数无效或不符、单条记录超限不误报为单层超限', () => {
+    for (const [path, message] of [
+      ['facts.basic', 'Missing or unsupported fields'], ['basicRecords', 'Expected a bounded array'],
+      ['$.records.advanced', 'Expected a record array'], ['$.manifest.counts.basic', 'Invalid count'],
+      ['$.manifest.counts.advanced', 'Count does not match records length'], ['$.manifest.counts.total', 'Total count mismatch'],
+      ['facts.basic[0].sectionIds', 'Record count exceeds limit'],
+    ]) {
+      const error = Object.assign(new Error(message), { code: 'E_FORMAT', path });
+      expect(failureMessage(error.code, error, '兜底')).toBe('数据格式不合法，本次操作未生效。');
+      expect(describeBackupFailure(error).message).toBe('备份内容无效；已整份拒绝。');
+    }
+  });
   test('quota exhaustion becomes a Chinese E_STORAGE message, raw English never leaks', () => {
     const error = Object.assign(new Error('IndexedDB transaction failed: The quota has been exceeded.'), { code: 'E_STORAGE' });
     const message = failureMessage('E_STORAGE', error, '兜底');
-    expect(message).toContain('本地存储写入失败');
+    expect(message).toBe('无法调用本地浏览器存储，请检查后重试。');
     expect(message).not.toContain('quota');
   });
   test('unknown errors keep their own message and fallback', () => {
@@ -114,6 +188,8 @@ describe('record form error association', () => {
       attachTo: document.body,
       props: { network: fixtureNetwork(), facts: { basic, advanced: [] }, busy: false },
     });
+    // 查看记录页默认展示乘车记录；本组用例检查补录层的行内确认焦点。
+    await wrapper.findAll('.layers button').find(button => button.text() === '补录')!.trigger('click');
     const row = wrapper.findAll('button').find(button => button.text() === '删除');
     expect(row).toBeTruthy();
     await row?.trigger('click');
@@ -134,6 +210,7 @@ describe('delete confirmation releases focus to the persisted section', () => {
       attachTo: document.body,
       props: { network: fixtureNetwork(), facts: { basic, advanced: [] }, busy: false },
     });
+    await wrapper.findAll('.layers button').find(button => button.text() === '补录')!.trigger('click');
     await wrapper.findAll('button').find(button => button.text() === '删除')?.trigger('click');
     await flushPromises();
     await wrapper.findAll('button').find(button => button.text() === '确认删除')?.trigger('click');
@@ -174,6 +251,7 @@ describe('delete confirmation releases focus to the persisted section', () => {
       attachTo: document.body,
       props: { network: fixtureNetwork(), facts: { basic, advanced: [] }, busy: false },
     });
+    await wrapper.findAll('.layers button').find(button => button.text() === '补录')!.trigger('click');
     await wrapper.findAll('button').find(button => button.text() === '删除')?.trigger('click');
     await flushPromises();
     await wrapper.findAll('button').find(button => button.text() === '取消')?.trigger('click');
@@ -239,7 +317,7 @@ describe('pending list heading levels', () => {
 describe('map station target and focus ring', () => {
   test('hit circle is enlarged and the global focus outline is no longer suppressed', () => {
     const text = source('../src/map/TransitMap.vue');
-    expect(text).toContain('r="22"');
+    expect(text).toContain(':r="22 / scale"');
     expect(text).not.toContain('outline: none');
     expect(text).toContain(':focus-visible');
     expect(text).toContain(':aria-pressed');
@@ -297,21 +375,22 @@ describe('App shell accessibility', () => {
   });
   afterEach(() => { for (const wrapper of wrappers.splice(0)) wrapper.unmount(); });
 
-  test('skip link target is focusable and the usage note states the single-writer constraint', async () => {
+  test('skip link reaches a focusable target without the usage note', async () => {
     const wrapper = render();
     await flushPromises();
     expect(wrapper.find('#content').attributes('tabindex')).toBe('-1');
-    expect(wrapper.text()).toContain('单写者约束');
+    expect(wrapper.get('.skip-link').attributes('href')).toBe('#content');
+    expect(wrapper.text()).not.toContain('单写者约束');
   });
 
   test('status is announced once, aria-controls only points at a rendered panel, title follows the view', async () => {
     const wrapper = render();
     await flushPromises();
-    const hidden = wrapper.find('p.sr-only');
-    const duplicates = wrapper.findAll('p[role="status"]').filter(node => node.text() === hidden.text());
-    expect(duplicates).toHaveLength(1);
+    // 切页状态只由页面头部那一个 sr-only 状态节点播报；进阶层筛选控件自带的播报不算重复。
+    expect(wrapper.findAll('#content > p.sr-only[role="status"]')).toHaveLength(1);
 
-    expect(wrapper.find('#tab-records').attributes('aria-controls')).toBe('panel-records');
+    expect(wrapper.find('#tab-advanced').attributes('aria-controls')).toBe('panel-advanced');
+    expect(wrapper.find('#tab-records').attributes('aria-controls')).toBeUndefined();
     expect(wrapper.find('#tab-stats').attributes('aria-controls')).toBeUndefined();
 
     await wrapper.find('#tab-stats').trigger('click');
@@ -320,27 +399,28 @@ describe('App shell accessibility', () => {
     expect(wrapper.find('#tab-stats').attributes('aria-controls')).toBe('panel-stats');
   });
 
-  test('removed views have no tabs or panels and usage keeps the manual acceptance warning', async () => {
+  test('removed views and usage warnings are absent while the footer credit remains', async () => {
     const wrapper = render();
     await flushPromises();
     expect(wrapper.find('#tab-image').exists()).toBe(false);
     expect(wrapper.find('#panel-image').exists()).toBe(false);
     expect(wrapper.find('#tab-overview').exists()).toBe(false);
     expect(wrapper.find('#panel-overview').exists()).toBe(false);
-    expect(wrapper.get('.usage').text()).not.toContain('图片');
-    expect(wrapper.get('.usage').text()).toContain('仍需人工验收');
+    expect(wrapper.find('.usage, #usage-title').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('仍需人工验收');
+    expect(wrapper.get('footer .app-attribution').text()).toContain('© OpenStreetMap contributors');
   });
 
   test('the wordmark accessible name contains its visible text', async () => {
     const wrapper = render();
     await flushPromises();
     const link = wrapper.find('.wordmark');
-    // axe label-content-name-mismatch：可访问名必须包含可见文本（含 .mark 的 N），
+    // axe label-content-name-mismatch：可访问名必须包含可见文本（含 .mark 的 R），
     // 因此不再用覆盖式 aria-label，改为可见文本 + sr-only 后缀。
     expect(link.attributes('aria-label')).toBeUndefined();
     expect(link.find('.mark').attributes('aria-hidden')).toBeUndefined();
     const name = link.text();
-    expect(name.startsWith('N NoritsubushiCN')).toBe(true);
+    expect(name.startsWith('R RailrecoChina')).toBe(true);
     expect(link.find('.sr-only').text()).toContain('首页');
   });
 });

@@ -126,7 +126,7 @@ describe('quota exhaustion through the real save path', () => {
 
     expect(failed.phase).toBe('error');
     expect(failed.errorCode).toBe('E_STORAGE');
-    expect(failed.message).toBe('本地存储写入失败，记录未保存；请检查浏览器存储空间后重试。');
+    expect(failed.message).toBe('无法调用本地浏览器存储，请检查后重试。');
     // 原始英文文案不得泄漏（用户看到的就是这条 message）。
     expect(failed.message).not.toContain('quota');
     // 旧数据完整：失败的事务回滚，新记录没有落库。

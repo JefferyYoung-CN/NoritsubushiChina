@@ -1,6 +1,6 @@
 /** 基础完乘按物理线路取区间，但整段必须落在同一条当日运营服务的连续对齐内；
- * 跨运营服务（需要换乘）的行程分段录入，运营服务的直通与运行顺序只属于进阶录入。 */
-import { buildDateView, effectiveFoldedLoop } from '../../../../packages/application/date-view.mjs';
+ * 跨运营服务（需要换乘）的行程分段录入，运营服务的直通与运行顺序只属于乘车记录。 */
+import { buildDateView, effectiveFoldedLoop, passengerAvailable } from '../../../../packages/application/date-view.mjs';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 import { active } from '../../../../packages/application/validation.mjs';
 import { foldedInterval } from '../../../../packages/application/folded-loop.mjs';
@@ -116,7 +116,7 @@ export function physicalStations(network: TransitNetwork, onDate: string, lineId
       const id = stack.pop()!;
       if (visited.has(id)) continue;
       visited.add(id);
-      if (labels.has(id)) ordered.push(labels.get(id)!);
+      if (labels.has(id) && passengerAvailable(network, id, onDate, { physicalLineId: lineId })) ordered.push(labels.get(id)!);
       stack.push(...[...neighbours.get(id)!].reverse().filter(next => !visited.has(next)));
     }
   }
@@ -156,7 +156,7 @@ export function buildPhysicalTrip(network: TransitNetwork, request: PhysicalSele
  * 位置，但不作为可保存的起终点）。id 是表单位置键，stationId 才是事实身份；
  * 环线末端使用 fold-end 键，绝不把末端折叠站作为假车站保存。
  * label 是日期有效的 display_label（最小充分消歧），图上、无障碍名、手动下拉
- * 与回显行照抄同一份；description 只是手动候选的「城市 · 站码」副说明，供按城市/站码检索。
+ * 与回显行照抄同一份；description 只显示城市名，供按城市检索。
  */
 export function physicalStops(network: TransitNetwork, onDate: string, lineId: string) {
   return physicalRouteSequence(network, onDate, lineId).positions

@@ -57,37 +57,46 @@ describe('手动选站面板、回显行与焦点归位', () => {
     const wrapper = mountSelector();
     await openManual(wrapper);
     expect(wrapper.find('#record-origin').exists()).toBe(true);
+    expect(wrapper.get('#record-origin').attributes('aria-describedby')).toBe('record-origin-hint');
+    expect(wrapper.get('#record-destination').attributes('aria-describedby')).toContain('destination-help');
     expect(wrapper.get('#record-destination').attributes('disabled')).toBeDefined();
     expect(wrapper.get('#destination-help').text()).toContain('请先选择出发站');
     await choose(wrapper, 'record-origin', 'A');
     expect(wrapper.get('#record-destination').attributes('disabled')).toBeUndefined();
   });
 
-  test('出发与到达两个下拉都能分别按站名、城市、站码命中本线当日办客站', async () => {
+  test('出发与到达候选按站名、城市检索，只显示站名与城市，不显示内部站码', async () => {
     const base = lookupNetwork();
-    const network = { ...base, stations: base.stations.map(row => ({ ...row, code: `CODE-${row.id}` })) };
+    const network = { ...base, stations: base.stations.map(row => ({ ...row, code: `STN-${row.id}` })) };
     const wrapper = mountSelector({ network });
     await openManual(wrapper);
     await wrapper.get('#record-origin').setValue('站A');
     expect(await optionValues(wrapper, 'record-origin')).toEqual(['A']);
     await wrapper.get('#record-origin').setValue('示例市');
     expect(await optionValues(wrapper, 'record-origin')).toEqual(['A', 'B', 'D']);
-    await wrapper.get('#record-origin').setValue('CODE-B');
-    expect(await optionValues(wrapper, 'record-origin')).toEqual(['B']);
-    // 主文本是日期有效的 display_label（快照里站名唯一，故不再补限定词），
-    // 「城市 · 站码」作为副说明仍参与检索与显示。
-    await wrapper.get('#record-origin').trigger('focus');
+    // 主文本是日期有效的 display_label，副说明只显示城市名。
+    await wrapper.get('#record-origin').setValue('示例市');
+    const origins = wrapper.findAll('#record-origin-listbox [role="option"]');
+    expect(origins).toHaveLength(3);
+    expect(origins.every(option => !option.text().includes('STN-'))).toBe(true);
     const option = wrapper.get('#record-origin-listbox [role="option"][data-value="B"]');
     expect(option.get('span').text()).toBe('站B');
-    expect(option.get('small').text()).toBe('示例市 · CODE-B');
+    expect(option.get('small').text()).toBe('示例市');
+    await wrapper.get('#record-origin').setValue('STN-B');
+    expect(await optionValues(wrapper, 'record-origin')).toEqual([]);
 
     await choose(wrapper, 'record-origin', 'A');
     await wrapper.get('#record-destination').setValue('站D');
     expect(await optionValues(wrapper, 'record-destination')).toEqual(['D']);
     await wrapper.get('#record-destination').setValue('示例市');
     expect(await optionValues(wrapper, 'record-destination')).toEqual(['B', 'D']);
-    await wrapper.get('#record-destination').setValue('CODE-D');
-    expect(await optionValues(wrapper, 'record-destination')).toEqual(['D']);
+    await wrapper.get('#record-destination').setValue('示例市');
+    const destinations = wrapper.findAll('#record-destination-listbox [role="option"]');
+    expect(destinations).toHaveLength(2);
+    expect(destinations.every(option => !option.text().includes('STN-'))).toBe(true);
+    expect(destinations.map(option => option.get('small').text())).toEqual(['示例市', '示例市']);
+    await wrapper.get('#record-destination').setValue('STN-D');
+    expect(await optionValues(wrapper, 'record-destination')).toEqual([]);
   });
 
   test('回显行显示两端并可分别清除', async () => {
@@ -206,12 +215,31 @@ describe('手动选站面板、回显行与焦点归位', () => {
     expect(wrapper.get('.notice-line').text()).toBe('已清除出发站与到达站。');
   });
 
-  test('没有区间摘要行时跳过线路图落到区块并播报', async () => {
+  test('未选起终点时跳过线路图落到区块并播报', async () => {
     const wrapper = mountSelector({ attach: true });
     expect(wrapper.find('.interval-summary').exists()).toBe(false);
     await wrapper.get('.diagram-skip').trigger('click');
     await flushPromises();
     expect(document.activeElement).toBe(wrapper.get('.trip').element);
     expect(wrapper.get('.notice-line').text()).toContain('已跳过线路图');
+  });
+
+  test('环线已选起终点时保留路径详情，跳过线路图仍聚焦区块并播报', async () => {
+    const base = lookupNetwork();
+    const network = {
+      ...base,
+      lines: [{ ...base.lines[0], isLoop: true, foldStationId: 'A',
+        directions: [{ label: '外环', fromStationId: 'A', toStationId: 'B' }] }],
+      sections: [...base.sections, { ...base.sections[0], id: 'sCA', fromStationId: 'C', toStationId: 'A' }],
+    };
+    const wrapper = mountSelector({ network, attach: true });
+    await wrapper.setProps({ modelValue: { physicalLineId: 'L1', fromStationId: 'A', toStationId: 'B' } });
+    expect(wrapper.get('.callout').text()).toBe('环线已自动展开，跨过站A的乘坐请分两次录入。');
+    expect(wrapper.get('.trip details p').text()).toBe('站A → 站B');
+    expect(wrapper.find('.interval-summary').exists()).toBe(false);
+    await wrapper.get('.diagram-skip').trigger('click');
+    await flushPromises();
+    expect(document.activeElement).toBe(wrapper.get('.trip').element);
+    expect(wrapper.get('.notice-line').text()).toBe('已跳过线路图，当前在「选择乘车区间」。');
   });
 });

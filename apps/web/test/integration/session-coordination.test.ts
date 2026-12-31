@@ -2,15 +2,15 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import type { VueWrapper } from '@vue/test-utils';
 import { choose } from '../search-select';
-import { buildStatistics } from '../../../../packages/application/completion.mjs';
+import { buildStatistics, COMPLETION_ALGORITHM_VERSION } from '../../../../packages/application/completion.mjs';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
-import { fixtureNetwork } from './fixtures';
+import { fact, fixtureNetwork } from './fixtures';
 import type { Workspace, WorkspaceOperation, WorkspaceSnapshot, WorkspaceState } from '../../src/integration/workspace';
 import App from '../../src/App.vue';
 
 /**
  * 4 处回归：重算并发协调、换快照后的补算与过期反馈、
- * 保存失败后重试入口的存活期、页签方向键的焦点跟随时机。
+ * 切页后的保存提示与失败重试入口、页签方向键的焦点跟随时机。
  *
  * 工作区是可手动放行的替身：重算的完成顺序由测试控制，才能构造真的交错与竞态，
  * 而不是只跑一条顺序路径。真实 IndexedDB 行为由 integration 其他测试覆盖。
@@ -22,10 +22,11 @@ const cfg = vi.hoisted(() => ({
   calculate: vi.fn(),
   add: vi.fn(),
   derived: null as unknown,
+  facts: { basic: [], advanced: [] } as WorkspaceSnapshot['facts'],
   calculation: null as {
     status: 'pending' | 'running' | 'ready' | 'failed';
     generation: number;
-    context: { onDate: string; snapshotId: string } | null;
+    context: { onDate: string; snapshotId: string; algorithmVersion?: string } | null;
     error: string | null;
   } | null,
   addFailure: false,
@@ -47,7 +48,7 @@ vi.mock('../../src/integration/workspace', async importOriginal => {
       let opened = false;
       const snapshot = (): WorkspaceSnapshot => ({
         revision: 0,
-        facts: { basic: [], advanced: [] },
+        facts: cfg.facts,
         derived: cfg.derived as WorkspaceSnapshot['derived'],
         calculation: cfg.calculation,
       });
@@ -78,7 +79,7 @@ vi.mock('../../src/integration/workspace', async importOriginal => {
           await cfg.calculate(network, onDate);
           cfg.calculation = {
             status: 'ready', generation: (cfg.calculation?.generation ?? 0) + 1,
-            context: { onDate, snapshotId: network.snapshotId }, error: null,
+            context: { onDate, snapshotId: network.snapshotId, algorithmVersion: COMPLETION_ALGORITHM_VERSION }, error: null,
           };
           return emit(ready());
         },
@@ -138,6 +139,9 @@ async function choosePair(wrapper: VueWrapper, from: string, to: string): Promis
 }
 
 async function enterTrip(wrapper: VueWrapper): Promise<void> {
+  // 默认首屏是乘车记录；这些用例检查补录页的保存与重试链路。
+  await wrapper.get('#tab-records').trigger('click');
+  await flushPromises();
   await wrapper.get('.modes button').trigger('click');
   await choose(wrapper, 'line-finder-query', 'L1');
   await choosePair(wrapper, 'A', 'B');
@@ -150,8 +154,10 @@ beforeEach(() => {
   cfg.calculate.mockReset();
   cfg.openGate = null;
   cfg.addFailure = false;
-  cfg.calculation = { status: 'pending', generation: 0, context: null, error: null };
   const network = fixtureNetwork();
+  cfg.facts = { basic: [], advanced: [] };
+  cfg.calculation = { status: 'ready', generation: 1,
+    context: { onDate: '2026-10-30', snapshotId: network.snapshotId, algorithmVersion: COMPLETION_ALGORITHM_VERSION }, error: null };
   cfg.derived = derivedFixture(network);
   cfg.select.mockReturnValue({ snapshotId: network.snapshotId });
   cfg.load.mockResolvedValue({ kind: 'ready', data: {
@@ -165,12 +171,77 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('#1 重算不重叠：两个日期的计算交错完成', () => {
+test.each([
+  [null, null, false, 1], ['pending', null, false, 1], ['pending', null, true, 1],
+  ['pending', 'basic', false, 0], ['pending', 'advanced', false, 0],
+  ['failed', null, false, 0], ['running', null, false, 0],
+] as const)('首次补算边界：状态 %s、记录层 %s、失败 %s，只尝试 %s 次', async (state, layer, fails, attempts) => {
+  cfg.calculation = state === null ? null : { status: state, generation: 0, context: null, error: null };
+  cfg.facts = { basic: layer === 'basic' ? [fact()] : [], advanced: layer === 'advanced' ? [fact()] : [] };
+  cfg.derived = null;
+  if (fails) cfg.calculate.mockRejectedValueOnce(new Error('统计写入失败'));
+  else cfg.calculate.mockImplementationOnce((network: TransitNetwork) => { cfg.derived = derivedFixture(network); });
+  const wrapper = render();
+  await flushPromises();
+  expect(cfg.calculate).toHaveBeenCalledTimes(attempts);
+  await wrapper.get('#tab-stats').trigger('click');
+  await flushPromises();
+  if (attempts && !fails) {
+    expect(wrapper.getComponent({ name: 'StatsPanel' }).props('calculation')).toMatchObject({ kind: 'ready' });
+    expect(wrapper.get('.total__value').text()).toBe('0.00 公里 / 3.00 公里');
+    expect(wrapper.get('#panel-stats table .metric-text').text()).toContain('0.00 公里 /');
+    expect(wrapper.find('#stats-calc, .stats .empty').exists()).toBe(false);
+  }
+  await wrapper.get('#tab-advanced').trigger('click');
+  await flushPromises();
+  expect(cfg.calculate).toHaveBeenCalledTimes(attempts);
+});
+
+describe('重算不重叠：两个日期的计算交错完成', () => {
+  test('键盘连续编辑年月日保留焦点，按回车后才按最终日期重算一次，失焦不重复', async () => {
+    const wrapper = render();
+    await flushPromises();
+    const field = wrapper.get<HTMLInputElement>('#advanced-page-date');
+    field.element.focus();
+    cfg.select.mockClear();
+    gateCalculations();
+
+    for (const [key, date] of [['4', '2024-10-30'], ['6', '2024-06-30'], ['1', '2024-06-11']]) {
+      await field.trigger('keydown', { key });
+      field.element.value = date!;
+      await field.trigger('input');
+      await field.trigger('change');
+      await field.trigger('keyup', { key });
+      await flushPromises();
+      expect(field.element.value).toBe(date);
+      expect(field.element.disabled).toBe(false);
+      expect(document.activeElement).toBe(field.element);
+      expect(cfg.select).not.toHaveBeenCalled();
+      expect(cfg.calculate).not.toHaveBeenCalled();
+    }
+
+    await field.trigger('keydown', { key: 'Enter' });
+    await field.trigger('keyup', { key: 'Enter' });
+    await flushPromises();
+    expect(cfg.select).toHaveBeenCalledExactlyOnceWith('2024-06-11');
+    expect(cfg.calculate).toHaveBeenCalledTimes(1);
+    expect(cfg.calculate.mock.calls[0]?.[1]).toBe('2024-06-11');
+    releaseCalculation();
+    await flushPromises();
+    field.element.focus();
+    field.element.blur();
+    await flushPromises();
+    expect(cfg.select).toHaveBeenCalledTimes(1);
+    expect(cfg.calculate).toHaveBeenCalledTimes(1);
+  });
+
   test('先完成的既不解除全页忙碌，也不播报「统计已更新」；后一个算完才收尾', async () => {
     const wrapper = render();
     await flushPromises();
 
-    // 基础记录页改日期 → 第一个计算开始（挂起）。
+    // 补录页改日期 → 第一个计算开始（挂起）。
+    await wrapper.get('#tab-records').trigger('click');
+    await flushPromises();
     gateCalculations();
     await wrapper.get('#records-page-date').setValue('2024-06-11');
     await flushPromises();
@@ -207,6 +278,8 @@ describe('#1 重算不重叠：两个日期的计算交错完成', () => {
   test('同一输入的重算合并成一次，不会因为保存/切页再算一遍', async () => {
     const wrapper = render();
     await flushPromises();
+    await wrapper.get('#tab-records').trigger('click');
+    await flushPromises();
     gateCalculations();
     await wrapper.get('#records-page-date').setValue('2024-06-11');
     await flushPromises();
@@ -222,7 +295,7 @@ describe('#1 重算不重叠：两个日期的计算交错完成', () => {
   });
 });
 
-describe('#2 换快照：过期任务不写当前输入，新输入最终被补算', () => {
+describe('换快照：过期任务不写当前输入，新输入最终被补算', () => {
   test('旧快照计算未完成时重新校验数据到新快照，旧任务结束后由新任务收尾', async () => {
     const first = fixtureNetwork();
     const next = { ...first, snapshotId: 'snap-next', snapshotAsOf: '2024-02-01' };
@@ -277,7 +350,36 @@ describe('#2 换快照：过期任务不写当前输入，新输入最终被补�
   });
 });
 
-describe('#3 保存失败后的重试入口', () => {
+test.each(['仅保存乘车记录', '再保存附加信息'])('%s后经统计返回，直接显示空的录入表单', async (scenario) => {
+  const wrapper = render();
+  await flushPromises();
+  await choose(wrapper, 'adv-origin', 'A');
+  await choose(wrapper, 'adv-service', 'S1');
+  await choose(wrapper, 'adv-target', 'B');
+  await wrapper.get('.save form').trigger('submit');
+  await flushPromises();
+  expect(wrapper.get('#adv-saved').text()).toBe('乘车记录已保存');
+  if (scenario === '再保存附加信息') {
+    await wrapper.get('.saved-prompt button.primary').trigger('click');
+    const operation = wrapper.get('[data-ride-group="operation"]').element.closest('details')!;
+    const summary = operation.querySelector('summary')!;
+    summary.click();
+    await wrapper.get('[data-ride-key="trainNumber"]').setValue('D001');
+    summary.click();
+    await wrapper.get('.saved-prompt form').trigger('submit');
+    await flushPromises();
+    expect(wrapper.get('.save-feedback.is-ok').text()).toContain('车辆与乘车信息已保存');
+  }
+  await wrapper.get('#tab-stats').trigger('click');
+  await flushPromises();
+  expect(wrapper.find('#panel-stats').exists()).toBe(true);
+  await wrapper.get('#tab-advanced').trigger('click');
+  await flushPromises();
+  expect(wrapper.find('#adv-saved').exists()).toBe(false);
+  expect(wrapper.get<HTMLInputElement>('#adv-origin').element.value).toBe('');
+});
+
+describe('保存失败后的重试入口', () => {
   test('切到别的页再回来，「重试保存」仍在，并用同一份载荷重新提交', async () => {
     const wrapper = render();
     await flushPromises();
@@ -288,7 +390,7 @@ describe('#3 保存失败后的重试入口', () => {
     await wrapper.get('form.form').trigger('submit');
     await flushPromises();
     const failureBanner = wrapper.get('.app-error').text();
-    expect(failureBanner).toContain('记录未保存');
+    expect(failureBanner).toContain('无法调用本地浏览器存储，请检查后重试。');
     expect(buttonLabels(wrapper)).toContain('重试保存');
     const firstSave = cfg.add.mock.calls[0];
     expect(cfg.open).toHaveBeenCalledTimes(1);
@@ -315,6 +417,11 @@ describe('#3 保存失败后的重试入口', () => {
     expect(cfg.add.mock.calls[1]).toEqual(firstSave);
     expect(buttonLabels(wrapper)).not.toContain('重试保存');
     expect(wrapper.find('.app-error').exists()).toBe(false);
+    expect(wrapper.getComponent({ name: 'RecordRouteSelector' }).props('modelValue'))
+      .toEqual({ physicalLineId: 'L1', fromStationId: '', toStationId: '' });
+    expect(wrapper.find('#record-note, .save-preview').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('已选择到达站，可填写备注并保存');
+    expect(wrapper.get('.feedback').text()).toContain('补录已保存');
   });
 
   test('存储确实没打开时才重新 open，失败横幅与「重试保存」不因切页被冲掉', async () => {
@@ -338,32 +445,34 @@ describe('#3 保存失败后的重试入口', () => {
   });
 });
 
-describe('#4 页签方向键的焦点跟随', () => {
+describe('页签方向键的焦点跟随', () => {
   test('视图内容还没准备好时焦点已在新页签，且一次切换只产生一次焦点', async () => {
     const wrapper = render();
     await flushPromises();
-    // 「已保存」页沿用自己的默认日期，切过去会触发一次重算，也就是视图准备需要等异步结果。
-    await wrapper.get('#records-page-date').setValue('2024-06-11');
+    // 先到地图页改日期；切到相邻统计页会用自己的默认日期再排一次重算，视图准备需要等异步结果。
+    await wrapper.get('#tab-map').trigger('click');
+    await flushPromises();
+    await wrapper.get('#map-page-date').setValue('2024-06-11');
     await flushPromises();
     expect(cfg.calculate).toHaveBeenCalledTimes(1);
 
     gateCalculations();
-    (wrapper.get('#tab-records').element as HTMLElement).focus();
-    expect(document.activeElement).toBe(wrapper.get('#tab-records').element);
-    const target = wrapper.get('#tab-saved').element;
+    (wrapper.get('#tab-map').element as HTMLElement).focus();
+    expect(document.activeElement).toBe(wrapper.get('#tab-map').element);
+    const target = wrapper.get('#tab-stats').element;
     let focusCount = 0;
     target.addEventListener('focus', () => { focusCount += 1; });
 
     // 不等待任何 tick 就检查：焦点必须在事件处理里已经跟随。
-    void wrapper.get('#tab-records').trigger('keydown', { key: 'ArrowRight' });
+    void wrapper.get('#tab-map').trigger('keydown', { key: 'ArrowLeft' });
     expect(document.activeElement).toBe(target);
-    // 内容确实还没切换（面板仍是基础记录页），焦点不是等视图准备完才动的。
-    expect(wrapper.find('#panel-records').exists()).toBe(true);
+    // 内容确实还没切换（面板仍是地图页），焦点不是等视图准备完才动的。
+    expect(wrapper.find('#panel-map').exists()).toBe(true);
 
     await flushPromises();
     expect(cfg.calculate).toHaveBeenCalledTimes(2);
-    expect(wrapper.find('#panel-records').exists()).toBe(false);
-    expect(wrapper.get('#tab-saved').attributes('aria-selected')).toBe('true');
+    expect(wrapper.find('#panel-map').exists()).toBe(false);
+    expect(wrapper.get('#tab-stats').attributes('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(target);
 
     // 计算结束后不得再补一次 focus：一次切换只播报一次「已选择」。
@@ -374,18 +483,18 @@ describe('#4 页签方向键的焦点跟随', () => {
   });
 
   test('目标页签不可用时不会移动焦点', async () => {
-    // 工作区没打开时所有需要工作区的视图都不可用：此时按方向键不能抢走焦点。
+    // 工作区没打开时所有需要工作区的视图都不可用：首屏停在乘车记录，按方向键不能抢走焦点。
     cfg.openGate = new Promise<void>(() => {});
     const wrapper = render();
     await flushPromises();
-    (wrapper.get('#tab-records').element as HTMLElement).focus();
-    expect(document.activeElement).toBe(wrapper.get('#tab-records').element);
+    (wrapper.get('#tab-advanced').element as HTMLElement).focus();
+    expect(document.activeElement).toBe(wrapper.get('#tab-advanced').element);
 
-    void wrapper.get('#tab-records').trigger('keydown', { key: 'ArrowRight' });
+    void wrapper.get('#tab-advanced').trigger('keydown', { key: 'ArrowRight' });
     await flushPromises();
-    expect(document.activeElement).toBe(wrapper.get('#tab-records').element);
-    expect(wrapper.get('#tab-records').attributes('aria-selected')).toBe('true');
-    expect(wrapper.find('#panel-records').exists()).toBe(true);
-    expect(statusText(wrapper)).not.toContain('已切换到已保存');
+    expect(document.activeElement).toBe(wrapper.get('#tab-advanced').element);
+    expect(wrapper.get('#tab-advanced').attributes('aria-selected')).toBe('true');
+    expect(wrapper.find('#panel-advanced').exists()).toBe(true);
+    expect(statusText(wrapper)).not.toContain('已切换到查看记录');
   });
 });

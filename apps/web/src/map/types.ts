@@ -11,6 +11,7 @@ import type { SectionStatusName } from '../../../../packages/application/date-vi
 export type SectionStatus = SectionStatusName;
 
 export interface MapStationInput {
+  readonly completion?: 'visited' | 'unvisited' | 'neutral';
   /** station_id：不可变内部身份。拆分站按其目标身份各自出现，不合并回源站。 */
   readonly id: string;
   readonly latitude: number | null;
@@ -20,6 +21,10 @@ export interface MapStationInput {
 }
 
 export interface MapSectionInput {
+  readonly completion?: 'completed' | 'uncompleted' | 'neutral';
+  readonly lineColor?: string | null;
+  /** WGS-84 [longitude, latitude] 折线点列。 */
+  readonly coordinates?: readonly (readonly [number, number])[] | null;
   readonly id: string;
   readonly lineId: string;
   readonly fromStationId: string;

@@ -53,7 +53,9 @@ describe('network-loader 纯逻辑', () => {
     expect(schema.retryable).toBe(false);
     expect(classifyLoadError(new TypeError('offline')).code).toBe('E_NETWORK');
     expect(classifyLoadError(new Error('x'), { timedOut: true }).code).toBe('E_TIMEOUT');
-    expect(describeLoadFailure('E_ASSET_MISSING')).toContain('缺失');
+    for (const code of ['E_ASSET_MISSING', 'E_CHECKSUM', 'E_SCHEMA', 'E_SNAPSHOT', 'E_NETWORK', 'E_TIMEOUT', 'E_ABORT', 'E_DECODE'] as const) {
+      expect(describeLoadFailure(code)).toBe('数据加载失败，请重试。');
+    }
   });
 
   test('Web Crypto 不可用的两种原因文案可区分，且不提网络失败', () => {

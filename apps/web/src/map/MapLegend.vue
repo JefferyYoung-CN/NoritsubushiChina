@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { SECTION_STYLE, STATION_FILL, STATION_RING } from './styles';
+import { SECTION_STYLE, RETIRED_SECTION_STYLE, UNCOMPLETED_STROKE, VISITED_STATION_FILL, UNVISITED_STATION_FILL, STATION_FILL, STATION_RING } from './styles';
 import type { SectionStatus } from './types';
 
 /**
@@ -11,18 +11,32 @@ import type { SectionStatus } from './types';
  */
 const props = withDefaults(
   defineProps<{
+    showStations?: boolean;
+    showFallback?: boolean;
+    showCompletion?: boolean;
+    showStationCompletion?: boolean;
+    showRetired?: boolean;
     stationCount?: number;
     sectionCount?: number;
     hiddenLabelCount?: number;
   }>(),
-  { stationCount: 0, sectionCount: 0, hiddenLabelCount: 0 },
+  { showStations: true, stationCount: 0, sectionCount: 0, hiddenLabelCount: 0 },
 );
 
 const SECTION_ORDER: readonly Exclude<SectionStatus, 'retired'>[] = ['operated', 'temporary'];
-const sectionItems = computed(() => SECTION_ORDER.map(status => ({ status, ...SECTION_STYLE[status] })));
+const sectionItems = computed(() => props.showCompletion ? [
+  { status: 'completed', stroke: VISITED_STATION_FILL, width: 3.2, dash: 'none', description: '已乘坐区间（线路色粗线）' },
+  { status: 'uncompleted', stroke: UNCOMPLETED_STROKE, width: 1.6, dash: 'none', description: '未乘坐区间（浅灰细线）' },
+  { status: 'temporary', ...SECTION_STYLE.temporary },
+  ...(props.showRetired ? [{ status: 'retired', ...RETIRED_SECTION_STYLE }] : []),
+] : SECTION_ORDER.map(status => ({ status, ...SECTION_STYLE[status] })));
+const stationItems = computed(() => !props.showStations ? [] : props.showCompletion && props.showStationCompletion ? [
+  { status: 'visited', fill: VISITED_STATION_FILL, stroke: '#ffffff', radius: 5, description: '已乘降（实心青绿点）' },
+  { status: 'unvisited', fill: UNVISITED_STATION_FILL, stroke: '#94a3b8', radius: 3.2, description: '未乘降（白底灰边点）' },
+] : [{ status: 'station', fill: STATION_FILL, stroke: STATION_RING, radius: 4, description: '车站（点）' }]);
 
 const hiddenLabelText = computed(() =>
-  props.hiddenLabelCount > 0 ? `为防重叠，${props.hiddenLabelCount} 个站名标签已省略。` : '',
+  props.showStations && props.hiddenLabelCount > 0 ? '部分站名标签省略' : '',
 );
 </script>
 
@@ -39,19 +53,25 @@ const hiddenLabelText = computed(() =>
             :stroke="item.stroke"
             :stroke-width="item.width"
             :stroke-dasharray="item.dash === 'none' ? undefined : item.dash"
-            stroke-linecap="round"
+            :stroke-linecap="item.dash === 'none' ? 'round' : 'butt'"
           />
         </svg>
         <span>{{ item.description }}</span>
       </li>
-      <li class="map-legend__item" data-status="station">
+      <li v-if="showFallback" class="map-legend__item" data-status="fallback">
         <svg class="map-legend__swatch" width="36" height="12" viewBox="0 0 36 12" aria-hidden="true" focusable="false">
-          <circle cx="18" cy="6" r="4" :fill="STATION_FILL" :stroke="STATION_RING" stroke-width="1.5" />
+          <line x1="2" y1="6" x2="34" y2="6" :stroke="SECTION_STYLE.operated.stroke" stroke-width="2" stroke-dasharray="2 5" opacity="0.55" />
         </svg>
-        <span>车站（点）</span>
+        <span>暂按车站直连绘制</span>
+      </li>
+      <li v-for="item in stationItems" :key="item.status" class="map-legend__item" :data-status="item.status">
+        <svg class="map-legend__swatch" width="36" height="12" viewBox="0 0 36 12" aria-hidden="true" focusable="false">
+          <circle cx="18" cy="6" :r="item.radius" :fill="item.fill" :stroke="item.stroke" stroke-width="1.5" />
+        </svg>
+        <span>{{ item.description }}</span>
       </li>
     </ul>
-    <p class="map-legend__summary">共 {{ stationCount }} 站、{{ sectionCount }} 个区间。</p>
+    <p class="map-legend__summary">共 <template v-if="showStations">{{ stationCount }} 站、</template>{{ sectionCount }} 个区间。</p>
     <p v-if="hiddenLabelText" class="map-legend__note">{{ hiddenLabelText }}</p>
   </div>
 </template>

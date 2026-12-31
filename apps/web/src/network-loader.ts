@@ -1,3 +1,6 @@
+import { readonlyMap } from './integration/readonly-map';
+import { createNetworkGeometry } from './integration/network-geometry';
+import { sectionGeometryReferenceOf } from '../../../packages/application/section-geometry.mjs';
 /**
  * 从公共静态资产加载经过校验的开发封套，并建立全网快照索引。
  *
@@ -11,6 +14,7 @@
  *   不吞掉原始错误信息（只做用户可读包装，诊断细节保留在 detail）。
  * - 运行时不导入 Node 专用模块。
  */
+import { coordinateReferenceOf } from '../../../packages/application/coordinate-table.mjs';
 import { decodeApplicationEnvelope } from '../../../packages/application/development-input.mjs';
 import type { DevelopmentInput } from '../../../packages/application/development-input.mjs';
 import { decodeReducedEnvelope } from '../../../packages/application/reduced-input.mjs';
@@ -55,7 +59,15 @@ export interface NetworkAsset {
 export type InputEnvelope = DevelopmentInput | ReducedInput;
 
 /** 一次成功加载得到的全部数据；索引覆盖所有已加载快照。 */
+export interface SectionGeometryLayer {
+  readonly sections: ReadonlyMap<string, readonly (readonly [number, number])[]>;
+  readonly url: string;
+  readonly sha256: string;
+  readonly sectionCount: number;
+}
 export interface LoadedNetwork {
+  readonly sectionGeometries: ReadonlyMap<string, SectionGeometryLayer>;
+  readonly sectionGeometry: SectionGeometryLayer | null;
   readonly networks: ReadonlyMap<string, TransitNetwork>;
   /** 最新知识截止的快照封套（业务默认视图）。 */
   readonly envelope: InputEnvelope;
@@ -126,33 +138,18 @@ function errorCodeOf(error: unknown): string | null {
   return typeof code === 'string' ? code : null;
 }
 
-/** 用户可读的失败说明；默认值也明确告诉用户重试是否可行。 */
+/** 加载失败统一提示，环境能力不足时保留具体建议。 */
 export function describeLoadFailure(
   code: NetworkLoadErrorCode,
   reason?: CryptoUnavailableReason,
 ): string {
   switch (code) {
-    case 'E_ASSET_MISSING':
-      return '数据文件缺失，可能是部署未完成；请重试或联系维护者。';
-    case 'E_CHECKSUM':
-      return '数据文件摘要不符，文件可能损坏或被替换；请重试。';
-    case 'E_SCHEMA':
-      return '数据文件未通过 schema 校验，已停止加载；请更新版本后重试。';
-    case 'E_SNAPSHOT':
-      return '没有覆盖所选日期的已验证快照。';
-    case 'E_NETWORK':
-      return '网络连接失败或服务不可达，请检查网络后重试。';
-    case 'E_TIMEOUT':
-      return '加载超时，请重试。';
-    case 'E_ABORT':
-      return '加载已取消。';
     case 'E_CRYPTO_UNAVAILABLE':
       return reason === 'insecure-context'
         ? '当前地址不允许使用浏览器加密接口，无法校验数据；请改用 HTTPS，或在本机通过 http://localhost 或 http://127.0.0.1 访问。'
         : '当前浏览器不支持数据校验所需的 Web Crypto 接口；请升级浏览器或改用其他现代浏览器后重试。';
-    case 'E_DECODE':
     default:
-      return '数据解析失败，请重试；若持续出现请反馈诊断信息。';
+      return '数据加载失败，请重试。';
   }
 }
 
@@ -215,31 +212,41 @@ export interface NetworkLoaderOptions {
   readonly baseUrl?: string;
   readonly fetch?: typeof globalThis.fetch;
   readonly timeoutMs?: number;
+  readonly deferSectionGeometry?: boolean;
   /** 可注入的解码器，仅测试使用；生产路径必须使用真实校验。 */
-  readonly decodeEnvelope?: (input: string, sha256: string) => Promise<DevelopmentInput>;  readonly now?: () => string;
+  readonly decodeEnvelope?: (
+    input: string,
+    sha256: string,
+    coordinates?: { readonly text: string; readonly sha256: string },
+  ) => Promise<DevelopmentInput>;
+  readonly now?: () => string;
 }
 
-export interface NetworkLoader {
-  getState(): NetworkLoadState;
-  subscribe(listener: (state: NetworkLoadState) => void): () => void;
+export interface NetworkSource {
+  ensureDate?(onDate: string, signal?: AbortSignal): Promise<void>;
   /** 发起加载；重复调用复用同一进行中请求。 */
   load(signal?: AbortSignal): Promise<NetworkLoadState>;
-  /** 仅在失败状态重试；成功或加载中直接返回当前状态。 */
-  retry(): Promise<NetworkLoadState>;
   /** 按业务日期选择快照身份；越界时抛出边界错误（E_SNAPSHOT/E_DATE）。 */
   select(onDate: string): SnapshotSelection;
+  loadSectionGeometry(snapshotId: string, signal?: AbortSignal): Promise<SectionGeometryLayer | null>;
+  sectionGeometryUrl(snapshotId: string): string | null;
   dispose(): void;
 }
 
+export interface NetworkLoader extends NetworkSource {
+  getState(): NetworkLoadState;
+  subscribe(listener: (state: NetworkLoadState) => void): () => void;
+  /** 仅在失败状态重试；成功或加载中直接返回当前状态。 */
+  retry(): Promise<NetworkLoadState>;
+}
+
 async function readAssetText(
-  asset: NetworkAsset,
+  url: string,
   options: {
-    readonly baseUrl?: string;
     readonly fetch: typeof globalThis.fetch;
     readonly signal: AbortSignal;
   },
 ): Promise<string> {
-  const url = resolveAssetUrl(options.baseUrl, asset.url);
   let response: Response;
   try {
     response = await options.fetch(url, { cache: 'no-cache', signal: options.signal });
@@ -280,6 +287,8 @@ export function createNetworkLoader(options: NetworkLoaderOptions): NetworkLoade
   let state: NetworkLoadState = { kind: 'idle' };
   let inflight: Promise<NetworkLoadState> | null = null;
   let controller: AbortController | null = null;
+  const geometry = createNetworkGeometry((url, signal) => readAssetText(resolveAssetUrl(options.baseUrl, url),
+    { fetch: fetchImpl, signal }));
 
   function emit(next: NetworkLoadState): void {
     state = next;
@@ -293,18 +302,38 @@ export function createNetworkLoader(options: NetworkLoaderOptions): NetworkLoade
       throw failure('E_CRYPTO_UNAVAILABLE', describeLoadFailure('E_CRYPTO_UNAVAILABLE', unavailable));
     }
     const texts = await Promise.all(
-      options.assets.map((asset) => readAssetText(asset, { baseUrl: options.baseUrl, fetch: fetchImpl, signal })),
+      options.assets.map((asset) => readAssetText(resolveAssetUrl(options.baseUrl, asset.url),
+        { fetch: fetchImpl, signal })),
     );
+    // 坐标表是独立公开资产：封套只声明它的路径与摘要，这里按声明并行取回，
+    // 让两个解码器在合并坐标前各自完成摘要校验；没有声明时保持缺坐标状态。
+    const references = texts.map((text) => coordinateReferenceOf(text));
+    const geometryReferences = texts.map(sectionGeometryReferenceOf);
+    const fetchReferences = (refs: typeof references) => Promise.all(refs.map(reference => reference === null
+      ? null : readAssetText(resolveAssetUrl(options.baseUrl, reference.url), { fetch: fetchImpl, signal })));
+    const coordinateTexts = await fetchReferences(references);
     // 真实封套仍由 decodeApplicationEnvelope 校验，模拟封套只走 reduced 解码器；
     // 两条路径都不重复解码 reader，只按资产顺序校验摘要并保留完整 network。
     const envelopes = await Promise.all(
       texts.map((text, index) => {
         const asset = options.assets[index]!;
+        const reference = references[index] ?? null;
+        const coordinateText = coordinateTexts[index] ?? null;
+        const coordinates = reference === null || coordinateText === null
+          ? undefined
+          : { text: coordinateText, sha256: reference.sha256 };
         return asset.sourceKind === 'simulated'
-          ? decodeReducedEnvelope(text, asset.sha256)
-          : decodeEnvelope(text, asset.sha256);
+          ? decodeReducedEnvelope(text, asset.sha256, coordinates)
+          : decodeEnvelope(text, asset.sha256, coordinates);
       }),
     );
+    geometry.sources.clear();
+    geometry.loaded.clear();
+    for (const [i, envelope] of envelopes.entries()) geometry.sources.set(envelope.network.snapshotId,
+      { network: envelope.network, reference: geometryReferences[i] ?? null });
+    if (!options.deferSectionGeometry) await Promise.all(envelopes.map(envelope =>
+      geometry.load(envelope.network.snapshotId, signal)));
+    const sectionGeometries = geometry.loaded;
     const entries = envelopes.map((envelope) =>
       (envelope.kind === 'reduced-input' ? snapshotEntryOfReduced(envelope) : snapshotEntryOf(envelope)));
     // 同一业务时点只能有一个活动真实封套；并列会让 selectSnapshotByDate 的
@@ -327,6 +356,8 @@ export function createNetworkLoader(options: NetworkLoaderOptions): NetworkLoade
     const network = latestEnvelope.network;
     const latest = selectSnapshotByDate(index, network.snapshotAsOf);
     return {
+      sectionGeometries: readonlyMap(sectionGeometries),
+      sectionGeometry: sectionGeometries.get(network.snapshotId) ?? null,
       networks: new Map(envelopes.map(envelope => [envelope.network.snapshotId, envelope.network])),
       envelope: latestEnvelope,
       network,
@@ -401,8 +432,11 @@ export function createNetworkLoader(options: NetworkLoaderOptions): NetworkLoade
       }
       return selectSnapshotByDate(state.data.index, onDate);
     },
+    loadSectionGeometry: geometry.load,
+    sectionGeometryUrl: (snapshotId) => geometry.sources.get(snapshotId)?.reference?.url ?? null,
     dispose() {
       controller?.abort();
+      geometry.dispose();
       listeners.clear();
     },
   };

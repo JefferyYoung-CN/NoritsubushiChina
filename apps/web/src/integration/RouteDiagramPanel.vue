@@ -115,7 +115,7 @@ watch(() => [props.fromStationId, props.toStationId] as const, async ([from, to]
     <RouteDiagram v-if="diagram" :positions="diagram.positions" :sections="diagram.sections"
       :segments="diagram.segments" :arms="diagram.arms" :gaps="diagram.gaps"
       :disabled="disabled" :feedback="feedback" @select="emit('select', $event)" @skip="emit('skip')" />
-    <p v-else role="status">该线路当日没有可用区间，请核对日期或选择其他线路。</p>
+    <p v-else role="status">该线路当日没有运营区段，请核实线路名和日期</p>
   </div>
 </template>
 
