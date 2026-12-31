@@ -134,7 +134,7 @@ describe('运营商和运营线路的物理区间集合', () => {
     const scope = { basis: 'mileage', area: 'all', includeRetired: false, dimension: 'operators' } as const;
     const rows = statisticsRows(result.statistics, scope, cityNames, dimensions);
     expect(rows[0].denominator).toBe(kind === 'absent' ? '无里程' : '—');
-    expect(rows[0].note).toContain(kind === 'absent' ? '无里程' : '里程不完整');
+    expect(rows[0].note).toBe('部分区段缺少里程数据，暂按区间数统计');
     expect(statisticsRows(result.statistics, { ...scope, basis: 'sections' }, cityNames, dimensions)[0].denominator).toBe('2 个区间');
   });
 

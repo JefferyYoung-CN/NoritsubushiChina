@@ -11,7 +11,7 @@ export type ActiveView = 'records' | 'saved' | 'stats' | 'map' | 'backup' | 'adv
 export interface ViewEntry {
   readonly id: ActiveView;
   readonly label: string;
-  /** 进入该视图所需的最小前提，用于 aria 与禁用原因。 */
+  /** 进入该视图所需的最小前提。 */
   readonly needs: 'network' | 'workspace' | 'workspace+trip';
 }
 
@@ -48,10 +48,9 @@ export function viewLabel(view: ActiveView): string {
 
 export interface ViewAvailability {
   readonly enabled: boolean;
-  readonly reason: string;
 }
 
-/** 视图可用性：缺网络/缺工作区/缺日期视图时给出可读原因，而不是进入空白页。 */
+/** 视图可用性：缺网络、工作区或日期视图时禁用对应入口。 */
 export function viewAvailability(
   view: ActiveView,
   context: {
@@ -63,22 +62,22 @@ export function viewAvailability(
   },
 ): ViewAvailability {
   const entry = VIEWS.find(row => row.id === view);
-  if (entry === undefined) return { enabled: false, reason: '未知视图' };
+  if (entry === undefined) return { enabled: false };
   if (entry.needs === 'workspace' && !context.workspaceOpen) {
-    return { enabled: false, reason: '本地工作区尚未打开，无法进入' };
+    return { enabled: false };
   }
   if (entry.needs === 'workspace+trip' && !context.workspaceOpen) {
-    return { enabled: false, reason: '本地工作区尚未打开，无法进入' };
+    return { enabled: false };
   }
   if (entry.needs === 'workspace+trip' && !context.hasTrip) {
-    return { enabled: false, reason: '请先选择日期与起终点，构建当天的乘车视图' };
+    return { enabled: false };
   }
-  if (!context.hasNetwork) return { enabled: false, reason: '数据尚未加载完成' };
+  if (!context.hasNetwork) return { enabled: false };
   const snapshotAvailable = context.snapshotAvailable !== false;
   if (!snapshotAvailable && view !== 'backup') {
-    return { enabled: false, reason: '所选日期没有覆盖它的已验证快照；请改回覆盖范围内的日期，当前仍生效的快照保持不变' };
+    return { enabled: false };
   }
-  return { enabled: true, reason: '' };
+  return { enabled: true };
 }
 
 /**
@@ -183,51 +182,24 @@ export function defaultDate(
   return clampDate(today, network);
 }
 
-/**
- * 来源标签：顶栏常显，切到记录/统计页也不消失。
- * 模拟（重建）封套固定标注「模拟数据 · 仅用于场景验证」。
- */
-export function sourceLabel(sourceKind: string): string {
-  return sourceKind === 'simulated' ? '模拟数据 · 仅用于场景验证'
-    : sourceKind === 'real-regression' ? '真实回归子集 · 内部测试'
-      : '真实数据 · 仅限内部测试';
-}
-
 export interface EnvelopeNoticeInput {
   readonly preview?: TransitNetwork['sourceUse']['preview'];
   readonly sourceKind: string;
-  readonly snapshotId: string;
   /** 用户当前查看的业务日期。 */
   readonly onDate: string;
-  /** 当前封套自己声明的覆盖窗口，不是所有已加载包的并集。 */
-  readonly coverage: { readonly from: string; readonly to: string } | null;
 }
 
-/**
- * 真实封套仅在选中日期落在局部复核期时显示限制，历史日期不受影响。
- * 覆盖窗口两端都是含端日；窗口外仍可能停留在旧快照上，所以提示必须自己说清。
- */
+/** 真实封套仅在选中日期落在局部复核期时显示限制。 */
 export function envelopeNotice(input: EnvelopeNoticeInput): string | null {
-  if (input.sourceKind !== 'simulated') {
-    return input.preview && input.onDate > input.preview.after ? input.preview.message : null;
-  }
-  const snapshotId = input.snapshotId || '未知快照';
-  const date = input.onDate || '所选日期';
-  const coverage = input.coverage;
-  if (!coverage) {
-    return `本页数据来自模拟重建封套 ${snapshotId}，这份封套没有声明覆盖范围，无法确认它是否覆盖 ${date}；页面上的线路、车站与区间数量只用于场景验证。`;
-  }
-  const covered = input.onDate.length > 0 && input.onDate >= coverage.from && input.onDate <= coverage.to;
-  return covered
-    ? `本页数据来自模拟重建封套 ${snapshotId}，覆盖 ${coverage.from} 至 ${coverage.to}；你查看的 ${date} 在覆盖范围内，页面上的车站、区间与线路都取自这份重建快照，不代表真实运营。`
-    : `本页数据来自模拟重建封套 ${snapshotId}，只覆盖 ${coverage.from} 至 ${coverage.to}；你查看的 ${date} 不在覆盖范围内，这一页的数量与统计不能作为依据。`;
+  if (input.sourceKind === 'simulated') return null;
+  return input.preview && input.onDate > input.preview.after ? input.preview.message : null;
 }
 
 export const PAGE_COPY: Readonly<Record<ActiveView, { readonly title: string; readonly lead: string }>> = {
-  advanced: { title: '乘车记录', lead: '一次乘车记成一条：选起点与首段线路，逐段接续到站，再保存完整径路。' },
-  saved: { title: '查看记录', lead: '查看本机记录，补充备注或车辆信息，也可以删除记录。' },
-  map: { title: '地图', lead: '按日期预览线路真实线形与车站。' },
-  stats: { title: '统计', lead: '按日期、范围与口径查看已乘坐与未乘坐情况。' },
-  records: { title: '补录', lead: '只记起终点的快速补录：选物理线路和起终点，保存后按线路查看已乘与未乘区间。' },
-  backup: { title: '数据管理', lead: '导出本机记录文件，或从备份整份恢复。' },
+  advanced: { title: '乘车记录', lead: '' },
+  saved: { title: '查看记录', lead: '' },
+  map: { title: '地图', lead: '' },
+  stats: { title: '统计', lead: '' },
+  records: { title: '补录', lead: '补录功能仅用于快速完善完乘情况，不建议日常使用。' },
+  backup: { title: '数据管理', lead: '' },
 };

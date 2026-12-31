@@ -238,6 +238,8 @@ describe('可访问性与语义结构', () => {
 
   it('显示坐标来源署名且链接可点击', () => {
     const wrapper = mountMap();
+    expect(wrapper.find('.transit-map__note').exists()).toBe(false);
+    expect(wrapper.get('.transit-map__attribution').text()).toContain('坐标及线形来源：Wikipedia / OpenStreetMap（WGS-84） ·');
     const link = wrapper.find('.transit-map__attribution a');
     expect(link.attributes('href')).toBe('https://www.openstreetmap.org/copyright');
     expect(link.text()).toBe('© OpenStreetMap contributors');
@@ -276,7 +278,7 @@ describe('交互', () => {
 });
 
 describe('降级与空状态', () => {
-  it('缺坐标时禁用地图，只显示可读说明，不画任何图形', () => {
+  it('缺坐标时禁用地图，不画任何图形或显示空提示', () => {
     const network = twoStationNetwork({
       latitudesLongitudes: [
         [35.681236, 139.767125],
@@ -286,16 +288,14 @@ describe('降级与空状态', () => {
     const wrapper = mountMap({ network });
     expect(wrapper.find('svg').exists()).toBe(false);
     expect(wrapper.find('.transit-map__stations').exists()).toBe(false);
-    const notice = wrapper.find('[role="status"]');
-    expect(notice.exists()).toBe(true);
-    expect(notice.text()).toContain('缺少可信的经纬度坐标');
-    expect(notice.text()).toContain('地图已关闭');
+    expect(wrapper.find('[role="status"]').exists()).toBe(false);
+    expect(wrapper.find('.transit-map').exists()).toBe(false);
   });
 
   it('空站点子集显示空状态说明', () => {
     const wrapper = mountMap({ stations: [] });
     expect(wrapper.find('svg').exists()).toBe(false);
-    expect(wrapper.find('[role="status"]').text()).toContain('没有可展示的车站');
+    expect(wrapper.get('[role="status"]').text()).toBe('当前选择范围内无可展示内容。');
   });
 
   it('拆分站按目标身份分别渲染标签', () => {
@@ -371,10 +371,11 @@ describe('completion rendering', () => {
   it('renders completion legends only when requested', async () => {
     const wrapper = mountMap({ showCompletionLegend: true, showStationCompletionLegend: true, includeRetired: true });
     const legend = wrapper.get('.map-legend');
-    for (const text of ['已乘坐', '未乘坐', '已完站', '未完站', '临时停运', '废线区间']) expect(legend.text()).toContain(text);
+    for (const text of ['已乘坐区间（线路色粗线）', '未乘坐区间（浅灰细线）', '已乘降（实心青绿点）',
+      '未乘降（白底灰边点）', '临时停运（虚线）', '废线区间（点线）']) expect(legend.text()).toContain(text);
     await wrapper.setProps({ showStationCompletionLegend: false, includeRetired: false });
-    expect(legend.text()).not.toContain('已完站');
-    expect(legend.text()).not.toContain('未完站');
+    expect(legend.text()).not.toContain('已乘降');
+    expect(legend.text()).not.toContain('未乘降');
     expect(legend.text()).not.toContain('废线区间');
     await wrapper.setProps({ showCompletionLegend: false });
     expect(legend.findAll('.map-legend__item')).toHaveLength(3);
@@ -399,7 +400,7 @@ describe('completion rendering', () => {
     expect(wrapper.findAll('.map-station')).toHaveLength(0);
     expect(wrapper.findAll('.transit-map__label')).toHaveLength(0);
     expect(wrapper.get('.map-legend').text()).not.toContain('车站');
-    expect(wrapper.get('.map-legend').text()).not.toContain('已完站');
+    expect(wrapper.get('.map-legend').text()).not.toContain('已乘降');
     expect(wrapper.get('svg desc').text()).not.toContain('个车站');
   });
 

@@ -4,7 +4,6 @@ import {
   formatLength,
   statisticsRows,
   statisticsTotals,
-  statisticsSubtitle,
   type StatisticsData,
 } from '../../src/stats/statistics';
 
@@ -45,7 +44,7 @@ describe('统计口径', () => {
     expect(formatLength(null)).toBe('—');
   });
 
-  test('全网里程口径与城市区间口径可切换，并标注废线与停运', () => {
+  test('全网里程口径与城市区间口径可切换，并标注废线', () => {
     const mileage = statisticsRows(data, { basis: 'mileage', area: 'all', includeRetired: true }, cityNames);
     expect(mileage.map((row) => row.id)).toEqual(['city:c1:normal', 'city:c1:retired']);
     expect(statisticsTotals(data, { basis: 'mileage', area: 'all', includeRetired: true })[0]?.completed).toBe('2.50 公里');
@@ -55,14 +54,13 @@ describe('统计口径', () => {
     expect(city).toHaveLength(1);
     expect(city[0]?.completed).toBe('4 个区间');
     expect(city[0]?.label).toContain('示例城');
-
-    expect(statisticsSubtitle(data, { basis: 'mileage', area: 'all', includeRetired: false })).toContain('临时停运 2 个区间');
   });
 
   test('无里程范围明确显示“无里程”', () => {
     const rows = statisticsRows(data, { basis: 'mileage', area: 'all', includeRetired: true }, cityNames);
     expect(rows[1]?.completed).toBe('无里程');
-    expect(rows[1]?.note).toContain('无里程');
+    expect(rows[0]?.note).toBe('');
+    expect(rows[1]?.note).toBe('部分区段缺少里程数据，暂按区间数统计');
   });
 });
 
@@ -78,7 +76,10 @@ describe('重算状态表现', () => {
   test('运行中/待算/就绪如实呈现', () => {
     expect(describeCalculation(calc('running'), null, expected).kind).toBe('running');
     expect(describeCalculation(calc('pending'), null, expected).kind).toBe('pending');
-    expect(describeCalculation(calc('ready'), {}, expected).kind).toBe('ready');
+    expect(describeCalculation(calc('ready'), {}, expected)).toMatchObject({ kind: 'ready', message: '', retryable: true });
+    expect(describeCalculation(calc('ready'), null, expected)).toMatchObject({ kind: 'none', message: '', retryable: true });
+    expect(describeCalculation(null, null, expected)).toMatchObject({ kind: 'none', message: '' });
+    expect(describeCalculation(null, {}, expected)).toMatchObject({ kind: 'ready', message: '' });
   });
 
   test('旧 derived 标注为旧结果且可重算', () => {

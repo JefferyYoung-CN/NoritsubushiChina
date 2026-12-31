@@ -188,10 +188,10 @@ describe('记录页只创建基础完乘', () => {
 
     // 失败反馈：表单保持展开、保留输入并在按钮旁显示红色提示
     await wrapper.setProps({
-      editFeedback: { seq: 1, layer: 'advanced', id: record.id, ok: false, message: '本地存储写入失败（输入已保留，可重试保存）' },
+      editFeedback: { seq: 1, layer: 'advanced', id: record.id, ok: false, message: '无法调用本地浏览器存储，请检查后重试。（输入已保留，可重试保存）' },
     });
     expect(wrapper.find('.list form').exists()).toBe(true);
-    expect(wrapper.get('.edit-actions [role="alert"]').text()).toContain('本地存储写入失败');
+    expect(wrapper.get('.edit-actions [role="alert"]').text()).toBe('无法调用本地浏览器存储，请检查后重试。（输入已保留，可重试保存）');
     expect((editor.get('input[data-ride-key="operator"]').element as HTMLInputElement).value).toBe('示例运营商');
 
     // 支持全部清空后发出空 rideDetails 对象，并在收到成功反馈后自动收起且在卡片顶部亮出绿色提示
@@ -368,7 +368,7 @@ const advanced = [
   { ...fact(), id: 'c', note: '第三笔', occurredOn: '2025-01-02', rideDetails: { boardingTime: '08:00' } },
   { ...fact(), id: 'd', note: '第四笔', occurredOn: '2025-01-02' },
 ];
-function renderSaved(extra: { inCloud?: boolean; busy?: boolean } = {}) {
+function renderSaved(extra: { busy?: boolean } = {}) {
   const wrapper = mount(SavedRecordsPanel, {
     props: { network, facts: { basic: [], advanced }, ...extra },
   });
@@ -461,14 +461,24 @@ describe('已保存记录分页', () => {
   });
 });
 
-describe('实际保存方式提示', () => {
-  test.each([false, true])('inCloud=%s 显示对应保存位置', (inCloud) => {
-    expect(renderSaved({ inCloud }).get('.section-lead').text()).toBe(inCloud
-      ? '记录保存在云端账号中；删除会影响你自己的完成统计。'
-      : '记录只保存在本机；删除会影响你自己的完成统计。');
+describe('已保存记录提示', () => {
+  test('标题下不再显示保存位置', () => {
+    const wrapper = renderSaved();
+    expect(wrapper.get('.section-head').text()).toBe('已保存的记录');
+    expect(wrapper.find('.section-lead').exists()).toBe(false);
   });
 
-  test('未传 inCloud 时保留本机提示', () => {
-    expect(renderSaved().get('.section-lead').text()).toBe('记录只保存在本机；删除会影响你自己的完成统计。');
+  test('区间长度缺失时展开详情显示里程占位', async () => {
+    const wrapper = renderSaved();
+    await wrapper.setProps({ network: { ...network, sections: network.sections.map(row => ({ ...row, lengthMetres: null })) } });
+    await wrapper.get('.details-toggle').trigger('click');
+    expect(wrapper.get('.record-details p').text()).toBe('里程：未记录（缺少里程信息）');
+  });
+
+  test('删除前仍需行内确认', async () => {
+    const wrapper = renderSaved();
+    await wrapper.get('button[aria-label^="删除 "]').trigger('click');
+    expect(wrapper.get('.confirm p').text()).toBe('确认删除这条记录？');
+    expect(wrapper.emitted('remove')).toBeUndefined();
   });
 });

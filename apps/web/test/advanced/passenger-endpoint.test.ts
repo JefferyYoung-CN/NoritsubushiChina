@@ -10,7 +10,7 @@ import { mount } from '@vue/test-utils';
 import { effectScope } from 'vue';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 import AdvancedPanel from '../../src/advanced/AdvancedPanel.vue';
-import { appendLeg, legFromResolution, serviceLabel, startChain } from '../../src/advanced/chain';
+import { appendLeg, legFromResolution, startChain } from '../../src/advanced/chain';
 import { resolveServicePaths } from '../../src/advanced/chain';
 import { canContinueAt, continuationServices } from '../../src/advanced/continuation';
 import { useChainEditor } from '../../src/advanced/useChainEditor';
@@ -101,8 +101,11 @@ describe('不办理客运的贯通站作为中途到达站', () => {
       await choose(wrapper, 'adv-service', 'T1');
       await choose(wrapper, 'adv-target', stationId(net, 'C'));
       expect(wrapper.get('.step').text()).toBe('当前步骤：当前到达站不办理客运，需要继续接续或回退');
-      expect(wrapper.findAll('.warn').map(row => row.text()))
-        .toContain('当前到达站不办理客运，不能在这里终到；请继续接续或回退一段。');
+      expect(wrapper.get('.leg-line').text()).toContain('一号线');
+      expect(wrapper.get('.trail-details').text()).not.toContain('径路只读');
+      expect(wrapper.get('.warn').text()).toBe('已选择非办客车站，请选择接续线路或返回重选。');
+      expect(wrapper.get('#adv-continuation').attributes('placeholder')).toBe('请输入线路名');
+      expect(wrapper.get('[aria-labelledby=adv-continue-title] .note').text()).toBe('可选择接续直通线路');
       expect(wrapper.get('[aria-labelledby=adv-save] button').attributes('disabled')).toBeDefined();
 
       const editor = scope.run(() => useChainEditor(
@@ -115,7 +118,7 @@ describe('不办理客运的贯通站作为中途到达站', () => {
       editor.pickTarget(stationId(net, 'C'));
       expect(editor.canSave.value).toBe(false);
       editor.save({ note: '' });
-      expect(editor.error.value).toContain('当前到达站不办理客运');
+      expect(editor.error.value).toBe('已选择非办客车站，请选择接续线路或返回重选。');
       expect(events.save).not.toHaveBeenCalled();
 
       expect(editor.choices.value?.services.map(row => row.service.serviceLineId)).toEqual(['T2']);
@@ -133,9 +136,8 @@ describe('不办理客运的贯通站作为中途到达站', () => {
     }
   });
 
-  test('从贯通站继续时线路显示名进入径路只读', () => {
+  test('从贯通站继续时只列出已维护的接续线路', () => {
     const net = network();
-    expect(serviceLabel(net, 'T1')).toContain('一号线');
     const first = resolveServicePaths(net, { onDate: ON, fromStationId: 'A', serviceLineId: 'T1' });
     const chain = appendLeg(startChain(net, { onDate: ON, fromStationId: 'A' }), legFromResolution(first, 'C'));
     expect(continuationServices(net, chain, { throughServicePairs: throughPairs }).services.map(row => row.service.serviceLineId))

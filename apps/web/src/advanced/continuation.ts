@@ -13,7 +13,7 @@ import { normalizeThroughPair, throughPairActive } from '../../../../packages/ap
 import type { ThroughServicePair } from '../../../../packages/application/topology-mapping.mjs';
 import type { RunDirection } from '../../../../packages/application/direction-plan.mjs';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
-import { ChainError, continuingStations, serviceLabel, serviceName, stationRef } from './chain';
+import { ChainError, continuingStations, serviceName, stationRef } from './chain';
 import { directionOptions } from './directionOptions';
 import { serviceEdges } from './serviceWalk';
 import type { ChainDraft, ServiceCandidate, StationRef } from './chain';
@@ -34,7 +34,6 @@ export interface Continuation {
 export interface ContinuationChoices {
   readonly fromStation: StationRef;
   readonly services: readonly Continuation[];
-  readonly notices: readonly string[];
 }
 
 /** 该线路在该日期是否在站内有可用的出发区间；只看本站邻接区间，不要求先从别处“到达”。 */
@@ -77,7 +76,6 @@ export function continuationServices(
   const last = chain.legs[chain.legs.length - 1];
   if (!last) throw new ChainError('E_PATH', '请先完成第一段，再选择继续方式');
   const fromStation = stationRef(network, last.toStationId, chain.onDate);
-  const notices: string[] = [];
   const candidates = new Map<string, Continuation>();
   // 简单环线默认与自身直通：同一条服务继续坐，方向沿用本段已选、不重新询问。
   const reachable = selfThroughCandidate(network, chain, last.serviceLineId, last.toStationId, last.runDirection ?? null);
@@ -88,13 +86,8 @@ export function continuationServices(
     .map((pair) => normalizeThroughPair(pair).services)
     .filter((pair) => pair.includes(last.serviceLineId))
     .map((pair) => (pair[0] === last.serviceLineId ? pair[1] : pair[0]));
-  // 自直通已经给出候选时，不能再声称「未维护直通关系」。
-  if (linked.length === 0 && candidates.size === 0) {
-    notices.push('未维护该线路的直通关系；直通只认显式维护的线路对，不按连通性推断。');
-  }
   for (const serviceId of new Set(linked)) {
     if (!hasDeparture(network, serviceId, fromStation.stationId, chain.onDate)) {
-      notices.push(`直通关系「${serviceLabel(network, last.serviceLineId)}」→「${serviceLabel(network, serviceId)}」已维护，但该线路在 ${chain.onDate} 不经过本站或无可用区间。`);
       continue;
     }
     candidates.set(serviceId, Object.freeze({
@@ -103,10 +96,7 @@ export function continuationServices(
   }
   const services = [...candidates.values()]
     .sort((a, b) => a.service.serviceLineId.localeCompare(b.service.serviceLineId));
-  if (services.length === 0) {
-    notices.push('当前到达站没有可直通线路，如在本站下车可保存本条记录');
-  }
-  return Object.freeze({ fromStation, services: Object.freeze(services), notices: Object.freeze(notices) });
+  return Object.freeze({ fromStation, services: Object.freeze(services) });
 }
 
 /**

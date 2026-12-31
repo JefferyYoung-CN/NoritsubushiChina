@@ -145,7 +145,6 @@ onUnmounted(() => { disposed = true; closePreview(); });
         <button type="button" class="small" :disabled="exporting || !!exportDisabledReason" @click="exportPoster">重试导出</button>
       </div>
       <div v-if="previewUrl" class="map-preview">
-        <p role="status">图片已生成，可以下载。</p>
         <img :src="previewUrl" alt="已生成的完乘地图海报预览" />
         <div class="map-preview__actions">
           <a class="download-link" :href="previewUrl" :download="filename">下载 PNG 图片</a>

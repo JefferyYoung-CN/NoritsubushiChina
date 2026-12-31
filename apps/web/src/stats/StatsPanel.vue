@@ -14,7 +14,6 @@ import {
   formatStations,
   statisticsRows,
   statisticsTotals,
-  statisticsSubtitle,
   type StatSummary,
   type StatisticsBasis,
   type DimensionStatistics,
@@ -64,9 +63,6 @@ const rows = computed(() =>
 );
 const totals = computed(() => (props.data && rows.value.length ? statisticsTotals(props.data, currentScope.value) : []));
 const cities = computed(() => (props.data ? allCityOptions(props.data, props.cityNames) : []));
-const subtitle = computed(() =>
-  props.data ? statisticsSubtitle(props.data, currentScope.value) : '尚无统计数据。',
-);
 const retryable = computed(() => canRecalculate(props.calculation));
 const totalsDescribedBy = computed(() => totals.value.map((_, index) => `stats-total-${index}`).join(' '));
 const calc = ref<HTMLElement | null>(null);
@@ -119,11 +115,10 @@ function parseRowPercent(completed: string, denominator: string): number | null 
   <section class="stats" aria-labelledby="stats-title">
     <div class="section-head">
       <h2 id="stats-title">完成度统计</h2>
-      <p class="subtitle">{{ subtitle }}</p>
     </div>
 
-    <div class="calc-bar" :class="`calc-bar--${calculation.kind}`">
-      <p id="stats-calc" ref="calc" class="calc" :class="calculation.kind" role="status" aria-live="polite" tabindex="-1">
+    <div v-if="calculation.message || calculation.retryable" class="calc-bar" :class="`calc-bar--${calculation.kind}`">
+      <p v-if="calculation.message" id="stats-calc" ref="calc" class="calc" :class="calculation.kind" role="status" aria-live="polite" tabindex="-1">
         {{ calculation.message }}
         <span v-if="calculation.showsOldResult" class="old" aria-hidden="true">旧结果</span>
       </p>
@@ -154,13 +149,12 @@ function parseRowPercent(completed: string, denominator: string): number | null 
         <div class="total__body">
           <span class="total__label">全网已乘坐车站</span>
           <span class="total__value">{{ formatStations(stationRing.visited) }} / {{ formatStations(stationRing.total) }}</span>
-          <small>仅由乘车记录的出发站与到达站贡献</small>
         </div>
       </div>
     </div>
 
     <div class="controls">
-      <SearchSelect id="stats-dimension" label="统计维度" :model-value="dimension" :options="dimensionOptions"
+      <SearchSelect id="stats-dimension" label="统计维度" placeholder="请选择统计维度" :model-value="dimension" :options="dimensionOptions"
         :disabled="busy" :clearable="false" @update:model-value="dimension = $event as StatisticsDimension" />
       <fieldset class="basis">
         <legend>统计口径</legend>
@@ -174,20 +168,17 @@ function parseRowPercent(completed: string, denominator: string): number | null 
         </div>
       </fieldset>
       <template v-if="dimension === 'area'">
-        <SearchSelect id="stats-area" v-model="area" label="范围" :options="cities" :disabled="busy" :clearable="false" />
+        <SearchSelect id="stats-area" v-model="area" label="范围" placeholder="请输入城市名" :options="cities" :disabled="busy" :clearable="false" />
       </template>
       <label class="check"><input v-model="includeRetired" type="checkbox" :disabled="busy" /> <span>含废线</span></label>
       <!-- 名称只由这个原生 label 提供；分组不挂 aria-labelledby 避免读屏重念。 -->
       <label for="stats-date" class="date-control"><span>统计基准日</span>
         <DateField id="stats-date" :value="onDate" :min="minDate" :max="maxDate" :disabled="busy"
-          :aria-invalid="calculation.kind === 'failed'" aria-describedby="stats-calc"
+          :aria-invalid="calculation.kind === 'failed'" :aria-describedby="calculation.message ? 'stats-calc' : undefined"
           @change="changeDate" />
       </label>
     </div>
 
-    <p v-if="dimension !== 'area'" class="subtitle dedup-note">
-      各组按物理区间独立去重，共用区间可出现在多组，不能将分组合计当作全网合计。已乘坐车站只由乘车记录贡献（出发站与到达站各计一次），补录记录只贡献区间完乘。
-    </p>
     <div v-if="rows.length > 0" class="table-scroll" role="region" tabindex="0"
       aria-label="已乘坐统计表（可用方向键横向滚动查看完整内容）">
       <table>
@@ -224,8 +215,6 @@ function parseRowPercent(completed: string, denominator: string): number | null 
 <style scoped>
 .stats { display: grid; gap: 1rem; min-width: 0; }
 h2 { margin: 0; }
-.subtitle { margin: 0; color: var(--ink-2); font-size: .88rem; }
-.dedup-note { font-size: .82rem; color: var(--ink-3); background: var(--surface-2); padding: .55rem .8rem; border-radius: var(--radius-1); }
 
 /* 顶部计算状态条：左侧消息 + 右侧清晰按钮，不再占一整行孤零零的灰按钮 */
 .calc-bar {

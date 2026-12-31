@@ -16,11 +16,10 @@ const note = ref('');
     <form class="row" @submit.prevent="emit('save', { note: note.trim() })">
       <div class="note-field">
         <label for="adv-note">备注（可选）</label>
-        <input id="adv-note" v-model="note" maxlength="2000" placeholder="例如：车次印象、换乘备忘…" :disabled="disabled" aria-describedby="adv-save-note" />
+        <input id="adv-note" v-model="note" maxlength="2000" placeholder="例如：车次印象、换乘备忘…" :disabled="disabled" />
       </div>
       <button type="submit" class="primary" :disabled="disabled || !canSave">保存</button>
     </form>
-    <p id="adv-save-note" class="note">整条乘车径路保存为一条记录。</p>
   </section>
 </template>
 
@@ -33,5 +32,4 @@ label { font-size: .86rem; font-weight: 550; color: var(--ink); }
 input, button { min-height: 44px; min-width: 0; max-width: 100%; font: inherit; }
 input { width: 100%; padding: 0 .75rem; }
 button.primary { min-width: 7.5rem; }
-.note { margin: 0; font-size: .82rem; color: var(--ink-3); overflow-wrap: anywhere; }
 </style>

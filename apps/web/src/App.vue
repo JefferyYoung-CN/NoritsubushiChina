@@ -7,7 +7,7 @@ import type { LoadedNetwork, NetworkSource } from './network-loader';
 import { assetHref } from './transit-pilot';
 import { loadNetworkInput, networkOverview, reviewedFor } from './integration/network-input';
 import { useMapGeometry } from './integration/use-map-geometry';
-import { PAGE_COPY, EARLIEST_DATE, clampDate, clampToWindow, coverageWindow, dateBounds, defaultDate, envelopeNotice, rideDateError, rideDateLimit, sourceLabel, stepView, VIEWS, viewAvailability, type ActiveView, type CoverageWindow } from './integration/app-state';
+import { PAGE_COPY, EARLIEST_DATE, clampDate, clampToWindow, coverageWindow, dateBounds, defaultDate, envelopeNotice, rideDateError, rideDateLimit, stepView, VIEWS, viewAvailability, type ActiveView, type CoverageWindow } from './integration/app-state';
 import { serviceCandidates } from './integration/trip';
 import { buildPhysicalTrip } from './records/physical-route';
 import { createWorkspace, type Workspace, type WorkspaceState } from './integration/workspace';
@@ -34,7 +34,6 @@ import BackupPanel from './backup/BackupPanel.vue';
 import AdvancedPanel from './advanced/AdvancedPanel.vue';
 import AppFooter from './integration/AppFooter.vue';
 import type { ServiceCandidate } from './advanced/chain';
-import { throughPairText } from './advanced/throughPairText';
 import type { PendingItem } from './advanced/panelTypes';
 import { pendingReasonLabel } from './integration/completion';
 import { describeRouteCompletion } from './integration/route-completion';
@@ -48,7 +47,7 @@ const state = shallowRef<LoadState>({ kind: 'loading' });
 const feedback = ref<InstanceType<typeof OverviewPanel>>();
 const network = shallowRef<TransitNetwork | null>(null);
 const view = ref<ActiveView>('advanced');
-const page = computed(() => PAGE_COPY[view.value]);
+const pageCopy = computed(() => PAGE_COPY[view.value]);
 const COPYRIGHT_URL = 'https://www.openstreetmap.org/copyright';
 const attributionPrefix = ATTRIBUTION.slice(0, ATTRIBUTION.indexOf(COPYRIGHT_URL));
 const coordinateTableHref = computed(() => {
@@ -67,7 +66,7 @@ let savedVehicleOnPrompt = false;
 const editFeedback = ref<RecordEditFeedback | null>(null);
 let editFeedbackSeq = 0;
 const snapshotError = ref('');
-const loadingDate = '正在读取该日期的线网数据…';
+const loadingDate = '正在读取数据…';
 const statsScope = ref<StatisticsScope>({ basis: 'mileage', area: 'all', includeRetired: true });
 let loadedNetworks: LoadedNetwork | undefined;
 const pageDates = ref<Record<ActiveView, string>>({ records: '', saved: '', stats: '', map: '', backup: '', advanced: '' });
@@ -148,7 +147,6 @@ const cityNames = computed(() => new Map((network.value?.cities ?? []).map(city 
 const entryViews = VIEWS;
 const availability = computed(() => entryViews.map(entry => ({ ...entry, ...viewAvailability(entry.id, { hasNetwork: overview.value !== null, workspaceOpen: workspaceOpen.value, hasTrip: tripView.value !== null, snapshotAvailable: entry.id !== view.value || !snapshotError.value }) })));
 const throughServicePairs = computed(() => (network.value ? reviewedFor(network.value.snapshotId)?.throughServicePairs ?? [] : []));
-const throughPairNote = computed(() => throughPairText(network.value, throughServicePairs.value));
 const envelopeCoverage = computed(() => {
   const current = network.value;
   if (!current) return null;
@@ -157,10 +155,8 @@ const envelopeCoverage = computed(() => {
   return entry ? { from: entry.coverageFrom, to: entry.coverageTo } : null;
 });
 const notice = computed(() => (overview.value
-  ? envelopeNotice({ sourceKind: overview.value.sourceKind, snapshotId: overview.value.snapshotId,
-    onDate: onDate.value, coverage: envelopeCoverage.value, preview: network.value?.sourceUse?.preview })
+  ? envelopeNotice({ sourceKind: overview.value.sourceKind, onDate: onDate.value, preview: network.value?.sourceUse?.preview })
   : null));
-const sourceBadge = computed(() => (overview.value ? sourceLabel(overview.value.sourceKind) : ''));
 async function readInput(signal: AbortSignal): Promise<{ overview: InputOverview; network: TransitNetwork | null }> {
   if (props.loadInput) return { overview: await props.loadInput(signal), network: null };
   const result = await loadNetworkInput(loader, signal);
@@ -236,7 +232,7 @@ function ensureWorkspace(): Workspace {
 }
 async function openView(next: ActiveView): Promise<void> {
   const entry = availability.value.find(row => row.id === next);
-  if (!entry?.enabled) { status.value = entry?.reason || '该视图暂不可用'; return; }
+  if (!entry?.enabled) return;
   const previousDate = onDate.value;
   view.value = next;
   editFeedback.value = null;
@@ -306,7 +302,7 @@ async function selectDate(recompute: boolean): Promise<void> {
     } catch {
       if (disposed || request !== dateRequest) return;
       trip.value = { fromStationId: '', toStationId: '', physicalLineId: '' };
-      snapshotError.value = `没有覆盖所选日期的已验证快照，或线网读取失败，无法记录或重算；请重新选择日期重试。临时起终点已清空。当前仍生效的快照：${network.value?.snapshotId ?? '无'}。`;
+      snapshotError.value = '当前所选日期不可用';
     }
   }
   if (recompute) status.value = `当前页日期为 ${onDate.value}`;
@@ -393,29 +389,26 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
   <div class="app-chrome">
     <header class="masthead">
       <a class="wordmark" href="./"><span class="mark">R</span> RailrecoChina<span class="sr-only"> 首页</span></a>
-      <span class="source-badge" :class="{ simulated: overview?.sourceKind === 'simulated' }"
-        role="status" aria-live="polite">{{ sourceBadge }}</span>
       <button v-if="cloud.enabled" type="button" class="cloud-entry" @click="openView('backup')">{{ inCloud ? '云端账号' : '本机保存' }}</button>
-      <span class="phase">线网 · 内部测试</span>
+      <span class="phase">开发测试环境</span>
     </header>
     <nav v-if="state.kind === 'ready'" class="views" aria-label="功能视图">
       <div role="tablist" aria-label="功能视图" @keydown="onTabKey">
         <button v-for="entry in availability" :key="entry.id" type="button" role="tab"
           :id="`tab-${entry.id}`" :aria-selected="view === entry.id" :aria-controls="view === entry.id ? `panel-${entry.id}` : undefined"
           :tabindex="view === entry.id ? 0 : -1" :aria-disabled="entry.enabled ? undefined : 'true'"
-          :title="entry.enabled ? undefined : entry.reason" @click="openView(entry.id)">{{ entry.label }}</button>
+          @click="openView(entry.id)">{{ entry.label }}</button>
       </div>
     </nav>
   </div>
   <main id="content" tabindex="-1" :aria-busy="busy || state.kind === 'loading' ? 'true' : 'false'">
     <header class="page-head">
-      <p class="eyebrow">{{ inCloud ? '云端线网 · 完乘记录' : '本地线网 · 完乘记录' }}</p>
-      <h1 id="page-title">{{ page.title }}</h1>
-      <p class="page-lead">{{ inCloud ? page.lead.replace('本机', '云端') : page.lead }}</p>
+      <h1 id="page-title">{{ pageCopy.title }}</h1>
+      <p v-if="pageCopy.lead" class="page-lead">{{ pageCopy.lead }}</p>
     </header>
     <p class="sr-only" role="status" aria-live="polite">{{ status }}</p>
     <OverviewPanel ref="feedback" :loading="state.kind === 'loading'" :overview="overview" :error="error" :notice="notice" @reload="load(true)" />
-    <p v-if="session.phase === 'opening'" class="app-status" role="status">正在打开{{ inCloud ? '云端' : '本地' }}工作区…</p>
+    <p v-if="session.phase === 'opening'" class="app-status" role="status">正在加载…</p>
     <!-- 失败横幅按实际操作说话：文案与按钮都来自 failure，不再一律念「记录未保存」+「重新打开工作区」。 -->
     <div v-if="failure" class="app-error" role="alert">{{ failure.message }} <button v-if="failureAction" type="button" class="small" @click="failureAction.run()">{{ failureAction.label }}</button></div>
     <!-- 待重试的保存载荷在自己的生命周期里：工作区横幅被后续成功操作清空后，入口仍然在。 -->
@@ -429,7 +422,7 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
           <DateField :id="`${view}-page-date`" :value="bounds.onDate" :min="bounds.min" :max="rideDateMax"
             :disabled="busy" @change="setDate" />
         </label>
-        <span class="date-range" aria-live="polite">{{ bounds.min }} 至 {{ rideDateMax }} · 按上海时间最晚可选明天，且不超过快照覆盖范围</span>
+        <span class="date-range" aria-live="polite">当前支持：{{ bounds.min }} 至 {{ rideDateMax }}</span>
       </div>
     <template v-if="view === 'records' && network">
       <p class="note" role="status">补录只记起终点与物理线路，不参与车站乘降统计；想完整记录一次乘车（含接续与车辆）请用「乘车记录」。</p>
@@ -445,7 +438,7 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
     </template>
     <template v-else-if="view === 'saved' && network">
       <SavedRecordsPanel :network="network" :facts="session.snapshot?.facts ?? { basic: [], advanced: [] }"
-        :busy="busy" :in-cloud="inCloud" :edit-feedback="editFeedback" @remove="removeRecord" @edit="editRecord" />
+        :busy="busy" :edit-feedback="editFeedback" @remove="removeRecord" @edit="editRecord" />
     </template>
     <template v-else-if="view === 'stats'">
       <StatsPanel :data="statsData" :dimensions="statsDimensions" :calculation="calculation" :city-names="cityNames" :busy="busy || !!snapshotError"
@@ -454,7 +447,6 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
       <SnapshotSummary v-if="overview" :overview="overview" :coverage="envelopeCoverage" />
     </template>
     <template v-else-if="view === 'map' && network">
-      <p v-if="geometry.phase.value === 'loading'" role="status">正在读取线路真实走向…</p>
       <p v-if="geometry.phase.value === 'error'" class="app-error" role="alert">{{ geometry.error.value }} <button type="button" @click="geometry.load">重试读取线路走向</button></p>
       <CompletionMapPanel :network="network" :on-date="pageDates.map" :min-date="bounds.min" :max-date="bounds.max"
         :busy="busy || !!snapshotError" :derived="session.snapshot?.derived ?? null" :calculation="calculation"
@@ -479,7 +471,6 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
         :services="advancedServices" :pending="advancedPending" :saved="advancedSaved" :save-error="advancedError" :vehicle-feedback="vehicleFeedback"
         :disabled="busy || !workspaceOpen || !!snapshotError"
         :through-service-pairs="throughServicePairs"
-        :through-pair-note="throughPairNote"
         @start="status = '已开始乘车行程'" @continue="status = '已继续乘车行程'" @rollback="status = '已回退上一条径路'"
         @save="onAdvancedSave" @delete="removeRecord($event.layer, $event.recordId)" @vehicle="saveVehicle"
         @restart="restartAdvanced" />
@@ -493,7 +484,7 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
     :coordinate-table-href="coordinateTableHref"
     :section-geometry-table-href="sectionGeometryTableHref"
     :overview="overview"
-    :page-title="page.title"
+    :page-title="pageCopy.title"
     :feedback-error-code="feedbackErrorCode"
   />
 </template>

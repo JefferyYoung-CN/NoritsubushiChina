@@ -31,14 +31,14 @@ const options = computed(() => [
 <template>
   <section class="targets-block" aria-labelledby="adv-targets">
     <h4 id="adv-targets">「{{ paths.service.label }}」自 {{ paths.fromStation.stationName }} 出发</h4>
-    <p v-if="options.length === 0" class="empty">该线路当日没有唯一径路目标。</p>
-    <SearchSelect v-else id="adv-target" label="本段到达站" model-value=""
+    <p v-if="options.length === 0" class="empty">当前线路配置异常，可通过反馈渠道报障</p>
+    <SearchSelect v-else id="adv-target" label="本段到达站" model-value="" placeholder="请输入车站名"
       :options="options"
       :disabled="disabled" :clearable="false" @update:model-value="emit('select', $event)" />
 
     <div v-if="paths.ambiguous.length > 0" class="ambiguous">
       <h5>多条径路：不可选</h5>
-      <p class="note">这些目标站有不止一条径路，需由数据发布方判定；此处不替你挑一条。</p>
+      <p class="note">当前线路配置异常，可通过反馈渠道报障</p>
       <ul>
         <li v-for="target in paths.ambiguous" :key="target.stationId">
           <strong>{{ target.stationName }}</strong>：{{ target.detail }}

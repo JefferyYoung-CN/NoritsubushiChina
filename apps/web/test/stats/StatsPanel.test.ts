@@ -26,11 +26,13 @@ afterEach(() => {
 });
 
 describe('统计维度切换', () => {
-  test('有显式 label 的搜索选择框可聚焦，切换展示分组、车站和去重说明', async () => {
+  test('有显式 label 的搜索选择框可聚焦，切换展示分组和车站', async () => {
     const wrapper = mount(StatsPanel, { props: props(), attachTo: document.body });
     wrappers.push(wrapper);
     const select = wrapper.get<HTMLInputElement>('#stats-dimension');
     expect(wrapper.get('label[for="stats-dimension"]').text()).toBe('统计维度');
+    expect(select.attributes('placeholder')).toBe('请选择统计维度');
+    expect(wrapper.get('#stats-area').attributes('placeholder')).toBe('请输入城市名');
     expect(await optionValues(wrapper, 'stats-dimension')).toEqual(['area', 'operators', 'physicalLines', 'lines']);
     select.element.focus();
     expect(document.activeElement).toBe(select.element);
@@ -40,7 +42,7 @@ describe('统计维度切换', () => {
     expect(wrapper.get('tbody tr:not(.subtotal)').text()).toContain('运营一');
     expect(wrapper.get('tbody tr:not(.subtotal)').text()).toContain('1.00 公里 / 3.00 公里');
     expect(wrapper.get('tbody tr:not(.subtotal)').text()).toContain('2 座车站 / 4 座车站');
-    expect(wrapper.text()).toContain('不能将分组合计当作全网合计');
+    expect(wrapper.text()).not.toContain('不能将分组合计当作全网合计');
     expect(wrapper.emitted('update:scope')?.at(-1)).toEqual([
       { basis: 'mileage', area: 'all', includeRetired: true, dimension: 'operators' },
     ]);

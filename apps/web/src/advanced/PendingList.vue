@@ -60,7 +60,7 @@ async function confirmDelete(item: PendingItem): Promise<void> {
     <h3 id="adv-pending">待处理记录（{{ items.length }}）</h3>
     <p v-if="items.length === 0" class="empty">没有待处理记录。</p>
     <template v-else>
-      <p class="note">这些记录整条保留、原样展示，不计入统计；删除会丢弃记录本身，需要确认。</p>
+      <p class="note">部分记录状态异常，请按指引确认。</p>
       <ul>
         <li v-for="item in items" :key="`${item.layer}:${item.recordId}`">
           <p class="msg">{{ pendingReasonText(item.reason) }}</p>

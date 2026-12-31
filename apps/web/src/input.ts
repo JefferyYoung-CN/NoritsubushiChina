@@ -100,7 +100,7 @@ function messageOf(error: unknown): string | null {
 
 /**
  * 浏览器本地存储（IndexedDB）打不开时浏览器抛出的是 DOMException，没有业务码。
- * 这类失败与网络无关：若落到下面的 E_NETWORK 兜底，界面会建议用户「检查连接」，永远修不好问题。
+ * 这类失败需要保留本地存储的排查建议。
  */
 const STORAGE_UNAVAILABLE_NAMES: ReadonlySet<string> = new Set([
   'SecurityError', 'InvalidStateError', 'NotSupportedError', 'UnknownError', 'QuotaExceededError',
@@ -126,8 +126,5 @@ export function errorFeedback(error: unknown): Readonly<{ code: string; message:
     // 该码的文案由加载器按「非安全上下文 / 浏览器不支持」生成，界面保留原因、只补可执行建议的兜底。
     return { code, message: messageOf(error) ?? CRYPTO_UNAVAILABLE_HINT, retryable: false };
   }
-  return { code, retryable: RETRYABLE_CODES.has(code), message: code === 'E_NETWORK' ? '数据未能加载，请检查连接后重试。'
-    : code === 'E_TIMEOUT' ? '加载超时，请重试。'
-      : code === 'E_ASSET_MISSING' ? '未找到数据资产，请运行 npm run prepare:assets 后重试。'
-        : '数据校验未通过，请重试；持续失败时请联系维护者。' };
+  return { code, retryable: RETRYABLE_CODES.has(code), message: '数据加载失败，请重试。' };
 }

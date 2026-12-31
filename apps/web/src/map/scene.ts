@@ -76,7 +76,7 @@ export interface ReadyMapScene {
 export interface UnavailableMapScene {
   readonly geometrySummary: GeometrySummary;
   readonly available: false;
-  /** empty：没有站点；missing-coordinate：有站点缺坐标。两者都不画图，只给文字说明。 */
+  /** empty：没有站点；missing-coordinate：有站点缺坐标。两者都不画图，仅空范围显示说明。 */
   readonly reason: 'empty' | 'missing-coordinate';
   readonly stationCount: number;
   readonly missingStationIds: readonly string[];
@@ -161,7 +161,7 @@ export function buildMapScene(input: BuildSceneInput): MapScene {
   const sections = input.sections ?? deriveSections(network, onDate);
 
   if (stations.length === 0) {
-    return unavailable('empty', 0, [], '当前范围没有可展示的车站，无法绘制地图。');
+    return unavailable('empty', 0, [], '当前选择范围内无可展示内容。');
   }
 
   const missing = stations.filter(
@@ -173,7 +173,7 @@ export function buildMapScene(input: BuildSceneInput): MapScene {
       'missing-coordinate',
       stations.length,
       missing.map(station => station.id),
-      `有 ${missing.length} 个车站缺少可信的经纬度坐标，地图已关闭，改用列表查看。`,
+      '',
     );
   }
 
@@ -194,7 +194,7 @@ export function buildMapScene(input: BuildSceneInput): MapScene {
     input.projection ? { kind: input.projection } : undefined,
   );
   if (frame === null) {
-    return unavailable('empty', 0, [], '当前范围没有可展示的车站，无法绘制地图。');
+    return unavailable('empty', 0, [], '当前选择范围内无可展示内容。');
   }
 
   const nameOverrides = new Map<string, string>();

@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import VehicleFields from '../../src/advanced/VehicleFields.vue';
 import VehicleAssociation from '../../src/advanced/VehicleAssociation.vue';
-import VehicleQueryNotice from '../../src/advanced/VehicleQueryNotice.vue';
 import { searchVehicles } from '../../src/advanced/vehicle-pilot-client';
 
 vi.mock('../../src/transit-pilot', () => ({ getVehicleVersion: () => 'a'.repeat(64) }));
@@ -39,14 +38,12 @@ afterEach(() => {
 test('查车无需登录或许可操作，挂载即回显旧引用并保留手填', async () => {
   request.mockImplementation((url: string) => Promise.resolve(response(url.endsWith('resolve')
     ? { version, item: choice } : { version, items: [choice], truncated: false })));
-  const notice = mount(VehicleQueryNotice);
-  wrappers.push(notice);
   const wrapper = fields();
   await flushPromises();
   expect(wrapper.text()).toContain('EX001');
-  expect(notice.text()).toContain('Cloudflare');
-  expect(notice.text()).toContain('东京');
-  expect(notice.find('input, button').exists()).toBe(false);
+  expect(wrapper.text()).not.toContain('Cloudflare');
+  expect(wrapper.text()).not.toContain('东京');
+  expect(wrapper.find('input[type="checkbox"], .vehicle-query-notice').exists()).toBe(false);
   expect(request).toHaveBeenCalledTimes(2);
   expect(request.mock.calls.every(([, options]) => options.credentials === 'omit')).toBe(true);
   expect((wrapper.get('input[id$="-number"]').element as HTMLInputElement).value).toBe('手填原值');
@@ -111,9 +108,12 @@ test('旧记录滚入可视区后直接回显车辆，无需额外确认', async
   expect(association.find('input[type="checkbox"]').exists()).toBe(false);
 });
 
-test('普通构建和本机试点不显示远程查车说明', () => {
+test.each(['', '1'])('普通构建和本机试点不显示远程查车说明（试点 %s）', pilot => {
+  vi.stubEnv('VITE_TRANSIT_PILOT', pilot);
   vi.stubEnv('VITE_TRANSIT_REMOTE', '');
-  const notice = mount(VehicleQueryNotice);
-  wrappers.push(notice);
-  expect(notice.text()).toBe('');
+  const wrapper = mount(VehicleFields, { props: { modelValue: { model: '', number: '', formation: '' } } });
+  wrappers.push(wrapper);
+  expect(wrapper.find('.vehicle-query-notice').exists()).toBe(false);
+  expect(wrapper.text()).not.toContain('查车会将');
+  expect(wrapper.findAll('.vehicle-grid input')).toHaveLength(3);
 });

@@ -121,7 +121,7 @@ export function useChainEditor(props: EditorProps, events: EditorEvents) {
     if (!draft.value) return '请选择起点站';
     if (paths.value) return '选择本段到达站';
     if (directions.value) return '选择乘车方向';
-    if (draft.value.legs.length === 0) return '选择首段线路';
+    if (draft.value.legs.length === 0) return '选择乘坐线路';
     if (!endIsPassenger.value) return '当前到达站不办理客运，需要继续接续或回退';
     // 只有确实存在可继续的直通线路时才提「继续直通」：choices 在加段后自动刷新，
     // 没有候选（含未维护直通关系）时用户只能回退或保存。
@@ -249,7 +249,7 @@ export function useChainEditor(props: EditorProps, events: EditorEvents) {
     resolveLine(service);
   }
 
-  /** 加完一段后自动列出直通候选：链内唯一接续方式，无候选时由 notices 说明原因。 */
+  /** 加完一段后自动列出直通候选：链内唯一接续方式。 */
   function refreshContinuations(): void {
     const chain = draft.value;
     if (!chain || chain.legs.length === 0) {
@@ -348,7 +348,7 @@ export function useChainEditor(props: EditorProps, events: EditorEvents) {
     const current = ride.value;
     if (!canSave.value || !current) {
       error.value = !endIsPassenger.value && current
-        ? '当前到达站不办理客运，不能在这里终到；请继续接续或回退一段。'
+        ? '已选择非办客车站，请选择接续线路或返回重选。'
         : '请先完成至少一段再保存。';
       return;
     }

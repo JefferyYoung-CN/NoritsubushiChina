@@ -107,7 +107,6 @@ function submit(): void {
   <section class="records" aria-labelledby="records-title" tabindex="-1">
     <div class="section-head">
       <h2 id="records-title"><span class="step-num" aria-hidden="true">3</span>备注并保存</h2>
-      <p class="section-lead">这里只录入补录完乘；链式行程请使用「乘车记录」页。</p>
     </div>
     <p class="summary-line">
       <span class="summary-line__label">本次区间</span>

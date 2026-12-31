@@ -79,7 +79,6 @@ function fieldInvalid(key: RideTextKey): 'true' | undefined {
       </label>
     </div>
     <div v-if="boardingErrors.length" :id="boardingErrorId"><p v-for="message in boardingErrors" :key="message" class="field-error">{{ message }}</p></div>
-    <p class="ride-note">下车日期默认与乘车日期一致，仅改跨日或填写下车时间/站台时一并保存，且不能早于乘车日期。</p>
   </fieldset>
 
   <slot name="vehicle" />
@@ -138,7 +137,6 @@ function fieldInvalid(key: RideTextKey): 'true' | undefined {
             inputmode="decimal"
             min="0"
             step="0.01"
-            placeholder="如 6.50"
             data-ride-key="fareAmount"
             :value="modelValue.fareAmount"
             :aria-invalid="errors?.fareAmount ? 'true' : undefined"
@@ -149,7 +147,6 @@ function fieldInvalid(key: RideTextKey): 'true' | undefined {
       </div>
       <div v-if="fareErrors.length" :id="fareErrorId"><p v-for="message in fareErrors" :key="message" class="field-error">{{ message }}</p></div>
     </div>
-    <p class="ride-note">均可选，可只填写知道的项目；实付票价仅填非负数字并选择币种，不用于时刻表校验或车次统计。</p>
   </fieldset>
 </template>
 
@@ -163,6 +160,5 @@ input, select { width: 100%; min-width: 0; min-height: 44px; padding: .45rem .55
 .fare-inputs { display: grid; grid-template-columns: minmax(9.5rem, auto) minmax(0, 1fr); gap: .5rem; min-width: 0; }
 .fare-inputs label { display: grid; min-width: 0; }
 .field-error { margin: 0; padding: .4rem .6rem; font-size: .86rem; color: var(--danger); background: var(--danger-soft); border-left: 3px solid var(--danger); border-radius: 0 var(--radius-1) var(--radius-1) 0; overflow-wrap: anywhere; }
-.ride-note { margin: 0; font-size: .85rem; color: var(--ink-2); overflow-wrap: anywhere; }
 @media (max-width: 480px) { .fare-inputs { grid-template-columns: 1fr; } }
 </style>

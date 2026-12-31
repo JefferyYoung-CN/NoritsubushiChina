@@ -10,7 +10,7 @@ import App from '../../src/App.vue';
 
 /**
  * 读屏走查的两处修复（维护者选 A）：
- * 1) 失败横幅按实际操作说话，并给出真正会重提载荷的「重试保存」；
+ * 1) 失败横幅按操作提供重试入口，「重试保存」会重提载荷；
  * 2) 数据源/统计基准日变化后自动重算一次，且可播报、可去重、失败不无限重试。
  *
  * 工作区在这里是可控替身：真实 IndexedDB 的行为与配额注入已由 integration 测试覆盖，
@@ -150,7 +150,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('保存失败：按操作说话并提供真正的重试保存', () => {
+describe('保存失败：显示存储错误并提供重试保存', () => {
   test('失败后出现「重试保存」，点击会用同一份载荷重新提交，而不是重算统计', async () => {
     cfg.addFailure = true;
     const wrapper = render(); await flushPromises();
@@ -158,9 +158,8 @@ describe('保存失败：按操作说话并提供真正的重试保存', () => {
     await wrapper.get('#record-note').setValue('保留的备注');
     await wrapper.get('form.form').trigger('submit'); await flushPromises();
 
-    // 横幅说的是「记录未保存」，并给出与保存对应的动作；不再出现「重新打开工作区」这种错位按钮。
     const banner = wrapper.get('.app-error');
-    expect(banner.text()).toContain('记录未保存');
+    expect(banner.text()).toContain('无法调用本地浏览器存储，请检查后重试。');
     expect(banner.text()).not.toContain('统计结果未更新');
     expect(buttonLabels(wrapper)).toContain('重试保存');
     expect(buttonLabels(wrapper)).not.toContain('重新打开工作区');
@@ -179,7 +178,7 @@ describe('保存失败：按操作说话并提供真正的重试保存', () => {
 });
 
 describe('统计重算失败的文案不再冒充保存', () => {
-  test('自动重算写入失败时横幅说「统计结果未更新」，并给「重新计算」', async () => {
+  test('自动重算写入失败时横幅显示存储错误并给出「重新计算」', async () => {
     cfg.derived = { overall: [] };
     cfg.calculation = staleCalculation('old-snapshot');
     cfg.calculateFailure = true;
@@ -187,19 +186,20 @@ describe('统计重算失败的文案不再冒充保存', () => {
 
     expect(cfg.calculate).toHaveBeenCalledOnce();
     const banner = wrapper.get('.app-error');
-    expect(banner.text()).toContain('统计结果未更新');
+    expect(banner.text()).toContain('无法调用本地浏览器存储，请检查后重试。');
     expect(banner.text()).not.toContain('记录未保存');
     expect(buttonLabels(wrapper)).toContain('重新计算');
     expect(buttonLabels(wrapper)).not.toContain('重试保存');
   });
 
-  test('文案函数按操作区分存储失败与输入变化', () => {
+  test('打开和写入共用存储错误提示，取消和统计输入变化共用重算提示', () => {
     const quota = Object.assign(new Error('quota'), { code: 'E_STORAGE' });
-    expect(failureMessage('E_STORAGE', quota, '兜底', 'save-basic')).toContain('记录未保存');
-    const recalculated = failureMessage('E_STORAGE', quota, '兜底', 'calculate');
-    expect(recalculated).toContain('统计结果未更新');
-    expect(recalculated).not.toContain('记录未保存');
-    expect(failureMessage('E_ABORT', new Error('fence'), '兜底', 'calculate')).toContain('统计输入已变化');
+    for (const operation of ['open', 'save-basic', 'calculate'] as const) {
+      expect(failureMessage('E_STORAGE', quota, '兜底', operation)).toBe('无法调用本地浏览器存储，请检查后重试。');
+    }
+    for (const operation of ['save-basic', 'calculate'] as const) {
+      expect(failureMessage('E_ABORT', new Error('fence'), '兜底', operation)).toBe('统计状态异常，请重新计算。');
+    }
   });
 });
 
@@ -212,7 +212,9 @@ describe('自动重算：触发一次、同一输入不重复、失败不无限�
     expect(cfg.calculate).toHaveBeenCalledOnce();
     await wrapper.get('#tab-stats').trigger('click'); await flushPromises();
     expect(cfg.calculate).toHaveBeenCalledOnce();
-    expect(wrapper.get('#stats-calc').text()).toContain('统计结果对应 2026-10-30');
+    expect(wrapper.getComponent({ name: 'StatsPanel' }).props('calculation')).toMatchObject({ kind: 'ready', resultOnDate: '2026-10-30' });
+    expect(wrapper.find('#stats-calc').exists()).toBe(false);
+    expect(wrapper.get('.calc-bar button').text()).toBe('重新计算');
   });
 
   test('打开后旧结果自动补算一次，之后同一输入不再触发', async () => {
@@ -225,7 +227,9 @@ describe('自动重算：触发一次、同一输入不重复、失败不无限�
       await wrapper.get(`#tab-${tab}`).trigger('click'); await flushPromises();
     }
     expect(cfg.calculate).toHaveBeenCalledOnce();
-    expect(wrapper.get('#stats-calc').text()).toContain('统计结果对应 2026-10-30');
+    expect(wrapper.getComponent({ name: 'StatsPanel' }).props('calculation')).toMatchObject({ kind: 'ready', resultOnDate: '2026-10-30' });
+    expect(wrapper.find('#stats-calc').exists()).toBe(false);
+    expect(wrapper.get('.calc-bar button').text()).toBe('重新计算');
   });
 
   test('没有已发布结果时不自动重算，待重算状态仍保留显式「重新计算」', async () => {
@@ -268,6 +272,8 @@ describe('自动重算：触发一次、同一输入不重复、失败不无限�
     expect(wrapper.get('#stats-calc').text()).toContain('正在计算 2026-10-30 的统计');
     expect(buttonLabels(wrapper)).not.toContain('重新计算');
     release(); await flushPromises();
-    expect(wrapper.get('#stats-calc').text()).toContain('统计结果对应 2026-10-30');
+    expect(wrapper.getComponent({ name: 'StatsPanel' }).props('calculation')).toMatchObject({ kind: 'ready', resultOnDate: '2026-10-30' });
+    expect(wrapper.find('#stats-calc').exists()).toBe(false);
+    expect(wrapper.get('.calc-bar button').text()).toBe('重新计算');
   });
 });

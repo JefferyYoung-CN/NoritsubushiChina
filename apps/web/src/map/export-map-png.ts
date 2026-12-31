@@ -49,7 +49,7 @@ export function drawCompletionMapPoster(ctx: PosterContext, input: ExportMapPngI
   const mapWidth = width - 2 * margin, mapHeight = height - mapY - 256 * s;
   const scene = buildMapScene({ ...input, width: mapWidth, height: mapHeight,
     padding: 36 * s, labelScale: width / 960 });
-  if (!scene.available) throw new Error(scene.message);
+  if (!scene.available) throw new Error(scene.message || '当前地图暂不可导出。');
   // 筛选可能移除所有废线或缺少端点的区间，此时同样不能输出空地图。
   if (!scene.sections.length) throw new Error(EMPTY_MESSAGE);
 
@@ -84,20 +84,15 @@ export function drawCompletionMapPoster(ctx: PosterContext, input: ExportMapPngI
     font(38, true);
     ctx.fillStyle = '#0f172a';
     ctx.fillText('轨道交通完乘地图', margin, 70 * s);
-    if (input.sourceKind === 'simulated') {
-      ctx.fillStyle = '#fef3c7';
-      ctx.fillRect(400 * s, 39 * s, 350 * s, 38 * s);
-      text('模拟/重建数据 · 仅用于场景验证', 414 * s, 65 * s, 18, '#92400e');
-    }
     text(`${input.scopeLabel} · 统计日期 ${input.onDate}`, margin, 108 * s, 20, '#475569', mapWidth);
     const summary = input.summary;
     const kpis = [
       ['里程进度', `${(summary.completedLengthMetres / 1000).toFixed(1)} / ${
         (summary.totalLengthMetres / 1000).toFixed(1)} km`, `完乘率 ${summary.mileagePercent?.toFixed(1) ?? '0.0'}%`],
-      ['区间进度', `${summary.completedSections} / ${summary.totalSections} 段`, '按当前筛选范围统计'],
-      showStations ? ['完站进度', summary.stationCompletionApplicable
-        ? `${summary.visitedStations} / ${summary.totalStations} 站` : '补录口径不计完站', '以完乘统计结果为准']
-        : ['真实线形覆盖', `${scene.geometrySummary.trackCount} / ${scene.geometrySummary.total} 段`, '按当前筛选范围统计'],
+      ['区间进度', `${summary.completedSections} / ${summary.totalSections} 段`],
+      showStations && summary.stationCompletionApplicable
+        ? ['完站进度', `${summary.visitedStations} / ${summary.totalStations} 站`]
+        : ['真实线形覆盖', `${scene.geometrySummary.trackCount} / ${scene.geometrySummary.total} 段`],
     ];
     const cardWidth = (mapWidth - 32 * s) / 3;
     kpis.forEach(([label, value, note], index) => {
@@ -106,7 +101,7 @@ export function drawCompletionMapPoster(ctx: PosterContext, input: ExportMapPngI
       ctx.fillRect(x, 134 * s, cardWidth, 94 * s);
       text(label, x + 16 * s, 158 * s, 16);
       text(value, x + 16 * s, 189 * s, 25, '#0f172a', cardWidth - 32 * s);
-      text(note, x + 16 * s, 215 * s, 15);
+      if (note) text(note, x + 16 * s, 215 * s, 15);
     });
 
     ctx.save();
@@ -169,10 +164,10 @@ export function drawCompletionMapPoster(ctx: PosterContext, input: ExportMapPngI
     if (scene.sections.some(row => row.status === 'retired'))
       legend.push({ label: '废线', color: '#64748b', width: 2, dash: [4, 4] });
     if (scene.geometrySummary.fallbackCount)
-      legend.push({ label: '端点直连兜底', color: '#64748b', width: 2 });
+      legend.push({ label: '暂按车站直连绘制', color: '#64748b', width: 2 });
     if (showStations && summary.stationCompletionApplicable) legend.push(
-      { label: '已完站', color: '#0f766e', width: 0, state: 'visited' },
-      { label: '未完站', color: '#94a3b8', width: 0, state: 'unvisited' },
+      { label: '已乘降', color: '#0f766e', width: 0, state: 'visited' },
+      { label: '未乘降', color: '#94a3b8', width: 0, state: 'unvisited' },
     );
     let lx = margin, ly = mapY + mapHeight + 32 * s;
     for (const item of legend) {
@@ -196,17 +191,12 @@ export function drawCompletionMapPoster(ctx: PosterContext, input: ExportMapPngI
     ctx.setLineDash([]);
     const { trackCount, total } = scene.geometrySummary;
     const osm = input.attribution.includes('OpenStreetMap');
-    text(trackCount > 0 ? `${osm ? '无底图真实线形' : '无底图模拟线形'} · ${trackCount}/${total} 段 ${osm ? 'OSM ' : ''}轨道折线`
-      : '无底图示意 · 端点直连', margin, mapY + mapHeight + 110 * s, 17);
 
     const footerY = height - 112 * s;
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(0, footerY, width, 112 * s);
     text(osm ? OSM_CREDIT : `模拟数据（仅用于场景验证） · 来源：${input.attribution}`,
       margin, footerY + 40 * s, 16, '#f8fafc', mapWidth);
-    const note = osm && input.sourceKind === 'simulated' ? '重建/模拟数据（非真实运营）'
-      : `统计日期 ${input.onDate} · ${input.includeRetired ? '包含废线' : '不含废线'}`;
-    text(note, margin, footerY + 78 * s, 17, '#cbd5e1', mapWidth);
     return Object.freeze({ width, height, trackSections: trackCount, totalSections: total });
   } finally { ctx.restore(); }
 }

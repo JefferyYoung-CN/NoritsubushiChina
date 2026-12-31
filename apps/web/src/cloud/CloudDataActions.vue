@@ -99,7 +99,7 @@ function confirmDelete() {
     <article>
       <h3>两因子导入备份（整份替换云端记录）</h3>
       <div class="info">
-        <strong>建议导入前先导出当前云端记录留底</strong>
+        <strong>建议先导出备份</strong>
         <button type="button" :disabled="locked" @click="emit('export')">先导出云端备份</button>
       </div>
       <label v-if="!importPreview">选择 JSON 备份文件进行预览校验
@@ -127,7 +127,7 @@ function confirmDelete() {
 
     <article>
       <h3>两步彻底删除全部云端记录（保留账号）</h3>
-      <p class="warning">确认后立即彻底删除，无法恢复。全部设备将退出登录，账号保留。</p>
+      <p v-if="deleteChallenge" class="warning">确认后立即彻底删除，无法恢复。全部设备将退出登录，账号保留。</p>
       <button v-if="!deleteChallenge" ref="deleteButton" type="button" class="danger"
         :disabled="locked || !!importPreview" @click="readError = ''; emit('request-delete-all')">
         发起彻底删除全部云端记录

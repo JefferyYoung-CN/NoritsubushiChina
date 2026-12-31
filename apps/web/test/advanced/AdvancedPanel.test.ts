@@ -47,13 +47,15 @@ function mountPanel(overrides: Record<string, unknown> = {}) {
 }
 
 describe('AdvancedPanel 只读契约与首段选择', () => {
-  test('日期只读：显示日期与解释，不提供日期编辑控件', () => {
+  test('日期只读：不重复展示日期或说明，也不提供日期编辑控件', () => {
     const wrapper = mountPanel();
     const text = wrapper.text();
-    expect(text).toContain(`乘车日期 ${ON}`);
-    expect(text).toContain('· 只读');
-    expect(text).toContain('日期取自本页乘车日期');
-    expect(text).toContain('保存后不能直接修改');
+    expect(text).not.toContain(ON);
+    expect(text).not.toContain('· 只读');
+    expect(text).not.toContain('日期取自本页乘车日期');
+    expect(text).not.toContain('已保存记录的日期与径路不能直接修改');
+    expect(wrapper.get('#adv-origin').attributes('aria-describedby')).toBe('adv-origin-hint');
+    expect(wrapper.get('#adv-origin').attributes('placeholder')).toBe('请输入车站名');
     expect(wrapper.find('input[type="date"]').exists()).toBe(false);
   });
 
@@ -61,13 +63,14 @@ describe('AdvancedPanel 只读契约与首段选择', () => {
     const wrapper = mountPanel();
     await choose(wrapper, 'adv-origin', 'A');
     expect(wrapper.emitted('start')?.[0]).toEqual(['A']);
+    expect(wrapper.get('#adv-service').attributes('placeholder')).toBe('请输入线路名');
     expect(await optionValues(wrapper, 'adv-service')).toEqual(['S1']);
   });
 
   test('空状态：没有候选线路时给出明确说明而非空白', async () => {
     const wrapper = mountPanel({ services: [] });
     await choose(wrapper, 'adv-origin', 'A');
-    expect(wrapper.text()).toContain('该站在当日没有可用运营线路');
+    expect(wrapper.get('.empty').text()).toBe('该车站当日无法乘车，请核实后重选日期或车站。');
   });
 });
 
@@ -77,6 +80,7 @@ describe('AdvancedPanel 径路目标与链式继续', () => {
     await choose(wrapper, 'adv-origin', 'A');
     await choose(wrapper, 'adv-service', 'S1');
     expect(document.activeElement).toBe(wrapper.get('#adv-target').element);
+    expect(wrapper.get('#adv-target').attributes('placeholder')).toBe('请输入车站名');
     await choose(wrapper, 'adv-target', 'D');
     expect(wrapper.text()).toContain('已加入一段：A → D');
     expect(wrapper.text()).toContain('2 区间');
@@ -87,12 +91,12 @@ describe('AdvancedPanel 径路目标与链式继续', () => {
   test('没有可继续的直通线路时，步骤只提示回退或保存', async () => {
     const wrapper = mountPanel();
     await choose(wrapper, 'adv-origin', 'A');
-    expect(wrapper.get('.step').text()).toBe('当前步骤：选择首段线路');
+    expect(wrapper.get('.step').text()).toBe('当前步骤：选择乘坐线路');
     await choose(wrapper, 'adv-service', 'S1');
     expect(wrapper.get('.step').text()).toBe('当前步骤：选择本段到达站');
     await choose(wrapper, 'adv-target', 'D');
     expect(wrapper.get('.step').text()).toBe('当前步骤：可回退或保存');
-    expect(wrapper.text()).toContain('当前到达站没有可直通线路，如在本站下车可保存本条记录');
+    expect(wrapper.text()).not.toContain('当前到达站没有可直通线路');
     // 无可继续的直通候选时，整块「可继续的直通线路」连同标题与下拉都不出现。
     expect(wrapper.find('[aria-labelledby=adv-continue-title]').exists()).toBe(false);
     expect(wrapper.find('#adv-continuation').exists()).toBe(false);
@@ -114,6 +118,7 @@ describe('AdvancedPanel 待处理与重算反馈', () => {
   test('五类待处理整条显示、说明不计入统计，删除需要二次确认', async () => {
     const wrapper = mountPanel({ pending });
     const text = wrapper.text();
+    expect(text).toContain('部分记录状态异常，请按指引确认。');
     expect(text).toContain('需要按当前快照复核映射');
     expect(text).toContain('需要拓扑映射复核');
     expect(text).toContain('整条保留为待处理，不计入统计');
@@ -135,7 +140,7 @@ describe('AdvancedPanel 待处理与重算反馈', () => {
   test('disabled 时起点、线路与保存按钮都被禁用，并给出处理中提示', async () => {
     const wrapper = mountPanel({ disabled: true });
     expect(wrapper.find('#adv-origin').attributes('disabled')).toBeDefined();
-    expect(wrapper.text()).toContain('控件暂不可用');
+    expect(wrapper.get('.busy').text()).toBe('正在处理，请稍候。');
     expect(wrapper.find('[aria-busy="true"]').exists()).toBe(true);
   });
 });
@@ -178,15 +183,17 @@ describe('进阶逐步展开与保存后补录', () => {
   test('保存失败保留草稿与备注，写入成功才出现车辆邀请，补录只针对已保存身份', async () => {
     const wrapper = mountPanel();
     await complete(wrapper);
+    expect(wrapper.get('#adv-note').attributes('aria-describedby')).toBeUndefined();
     await wrapper.get('#adv-note').setValue('  乘车备注  ');
     await wrapper.get('.save form').trigger('submit');
-    expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({ note: '乘车备注', vehicle: '' });
+    expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({ occurredOn: ON, note: '乘车备注', vehicle: '' });
     await wrapper.setProps({ disabled: true });
     await wrapper.setProps({ disabled: false, saveError: '本地写入失败，请重试' });
     expect(wrapper.find('#adv-saved').exists()).toBe(false);
     expect((wrapper.get('#adv-note').element as HTMLInputElement).value).toBe('  乘车备注  ');
     expect(wrapper.get('.selection-card').text()).toContain('A → D');
     await wrapper.setProps({ saved: { recordId: 'saved-123', message: '本次乘车已保存。' }, saveError: '' });
+    expect(wrapper.text()).toContain('要立即补充详细信息吗？');
     expect(wrapper.find('#adv-origin, #adv-note').exists()).toBe(false);
     expect(wrapper.find('.vehicle-fields').exists()).toBe(false);
     await wrapper.findAll('button').find(row => row.text() === '填写车辆与乘车信息')!.trigger('click');

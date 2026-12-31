@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 当前链的只读呈现：铁道竖向站序、段数/区间数/里程、线路顺序。
+ * 当前链的只读呈现：铁道竖向站序、段数/区间数/里程。
  */
 import type { ChainSummary } from './chain';
 import { formatLength } from '../stats/statistics';
@@ -21,7 +21,6 @@ defineProps<{ summary: ChainSummary }>();
     </ol>
     <!-- 整圈记录起终点相同：站序只列一次起点，整圈含义用文字写明（读屏可读，不靠图标）。 -->
     <p v-if="summary.loop" class="loop">{{ summary.fromStation.stationName }} → {{ summary.toStation?.stationName }} · 整圈</p>
-    <p class="note">径路只读：{{ summary.serviceLineLabels.join(' → ') || '尚未选择线路' }}。</p>
   </section>
 </template>
 
@@ -52,5 +51,4 @@ h4 { margin: 0; font-size: .88rem; color: var(--ink); overflow-wrap: anywhere; f
   background: var(--brand-soft); color: var(--brand); font-size: .74rem; font-weight: 600;
 }
 .loop { margin: 0; font-weight: 600; color: var(--brand); font-size: .86rem; overflow-wrap: anywhere; }
-.note { margin: 0; font-size: .82rem; color: var(--ink-3); overflow-wrap: anywhere; }
 </style>

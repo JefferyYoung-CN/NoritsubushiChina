@@ -6,7 +6,7 @@
  *   由会话层负责写入存储。
  * - 总体完乘=基础∪进阶（按物理区间去重，取最早完成日期）；本模块校验这个不变量，
  *   不自行重算——计算仍归 completion.calculateCompletion，避免两份统计口径。
- * - pending 五类原因整条保留、不计入任何计数；未知原因如实带码显示，不吞错。
+ * - pending 五类原因整条保留、不计入任何计数；未知原因统一提示复核。
  * - 日期/径路字段在领域层就拒绝修改（E_FIELDS），不是只在界面上藏起来。
  */
 import { calculateCompletion } from '../../../../packages/application/completion.mjs';
@@ -43,10 +43,10 @@ const PENDING_TEXT: Readonly<Record<PendingReason, string>> = Object.freeze({
   'topology-mapping-required': '记录区间在统计日期已变更或停用，需要拓扑映射复核；整条保留为待处理，不计入统计。',
 });
 
-/** 五类待处理原因的人类文案；计算层可能透出边界码，按“未分类”如实显示而不丢弃。 */
+/** 五类待处理原因分别说明，未知原因不展示内部错误码。 */
 export function pendingReasonText(reason: string): string {
   if ((PENDING_REASONS as readonly string[]).includes(reason)) return PENDING_TEXT[reason as PendingReason];
-  return `该记录需要人工映射复核（${reason}）；整条保留为待处理，不计入统计。`;
+  return '该记录需复核，暂不纳入统计。';
 }
 
 export interface AdvancedSaveCommand {

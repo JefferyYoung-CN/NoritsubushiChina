@@ -1,4 +1,4 @@
-import { parseBackupPackageV1, PLAINTEXT_WARNING, type BackupPackageV1, type ImportPreview }
+import { parseBackupPackageV1, type BackupPackageV1, type ImportPreview }
   from '../../../../packages/application/backup.mjs';
 import { isDateView, networkForDateView } from '../../../../packages/application/date-view.mjs';
 import { decodeFacts, decodeRecord, planBasicSplit, type RecordFacts, type RecordLayer, type RecordMetadata,
@@ -215,7 +215,7 @@ export function createCloudWorkspace({ client, reviewedFor, onSessionInvalidated
     async previewImport(text) {
       const { facts, revision } = current();
       const backup = await parseBackupPackageV1(text);
-      const preview = Object.freeze({ warning: '导入将覆盖云端全部现有记录，无法撤销。' + PLAINTEXT_WARNING,
+      const preview = Object.freeze({ warning: '导入将覆盖云端全部现有记录，无法撤销。',
         existingRecords: facts.basic.length + facts.advanced.length,
         incomingRecords: backup.manifest.counts.total, expectedRevision: revision });
       previews.set(preview, backup);

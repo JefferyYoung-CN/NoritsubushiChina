@@ -72,7 +72,8 @@ describe('输入检索后下拉选择', () => {
   test('空结果可修改或清空查询，未匹配文字不会变成已选值', async () => {
     const wrapper = render(); const input = wrapper.get('input');
     await input.setValue('不存在');
-    expect(wrapper.get('.no-results').text()).toContain('没有匹配项');
+    expect(input.attributes('placeholder')).toBe('');
+    expect(wrapper.get('.no-results').text()).toBe('未查询到结果');
     await input.trigger('keydown', { key: 'Enter' });
     expect(wrapper.emitted('update:modelValue')).toBeUndefined();
     await wrapper.get('button').trigger('click');

@@ -204,10 +204,9 @@ function select(stationId: string): void {
 </script>
 
 <template>
-  <section class="transit-map" :aria-label="title">
-    <!-- 缺坐标或没有站点时不画任何图形，也不补造底图：直接给出可读降级说明。 -->
-    <p v-if="!view.available" class="transit-map__notice" role="status">{{ view.message }}</p>
-    <template v-else>
+  <section v-if="view.available || view.message" class="transit-map" :aria-label="title">
+    <p v-if="view.message" class="transit-map__notice" role="status">{{ view.message }}</p>
+    <template v-if="view.available">
       <div class="transit-map__stage">
         <svg
           class="transit-map__canvas"
@@ -340,18 +339,9 @@ function select(stationId: string): void {
         :hidden-label-count="view.hiddenLabelIds.length"
       />
 
-      <p class="transit-map__note">
-        {{
-          geometry.trackCount > 0
-            ? (geometry.fallbackCount > 0
-                ? `无底图线形：按 ${geometrySource}绘制（${geometry.trackCount}/${geometry.total} 段折线，其余 ${geometry.fallbackCount} 段暂以端点直连兜底）。`
-                : `无底图线形：按 ${geometrySource}绘制（${geometry.trackCount}/${geometry.total} 段折线）。`)
-            : '无底图示意：仅按车站坐标投影绘制，区间为端点直连，不代表真实线路走向。'
-        }}
-      </p>
       <p class="transit-map__attribution">
         <template v-if="isOsm">
-        坐标来源：OpenStreetMap（WGS-84） ·
+        坐标及线形来源：Wikipedia / OpenStreetMap（WGS-84） ·
         <a href="https://www.openstreetmap.org/copyright" rel="noreferrer noopener" target="_blank">
           © OpenStreetMap contributors
         </a>
@@ -464,7 +454,6 @@ function select(stationId: string): void {
   line-height: 1.5;
 }
 
-.transit-map__note,
 .transit-map__attribution {
   margin: 6px 0 0;
   color: #475569;

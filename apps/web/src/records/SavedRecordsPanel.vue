@@ -26,13 +26,12 @@ export interface RecordEditFeedback {
   readonly message: string;
 }
 
-const props = withDefaults(defineProps<{
+const props = defineProps<{
   network: TransitNetwork;
   facts: { readonly basic: readonly RecordSummaryInput[]; readonly advanced: readonly RecordSummaryInput[] };
   busy?: boolean;
-  inCloud?: boolean;
   editFeedback?: RecordEditFeedback | null;
-}>(), { inCloud: false });
+}>();
 const emit = defineEmits<{
   remove: [layer: RecordLayer, id: string];
   edit: [layer: RecordLayer, id: string, patch: RecordMetadata];
@@ -51,7 +50,7 @@ function toggleDetails(id: string): void {
 }
 function mileageText(record: { readonly details?: { readonly mileageMetres: number | null } }): string {
   const metres = record.details?.mileageMetres;
-  if (typeof metres !== 'number') return '未记录（该记录没有可用的区间长度）';
+  if (typeof metres !== 'number') return '未记录（缺少里程信息）';
   return `${(metres / 1000).toFixed(2)} 公里`;
 }
 const deleteTarget = ref<{ layer: RecordLayer; id: string } | null>(null);
@@ -230,7 +229,6 @@ async function confirmDelete(): Promise<void> {
   <section ref="section" class="records" aria-labelledby="saved-title" tabindex="-1">
     <div class="section-head">
       <h2 id="saved-title">已保存的记录</h2>
-      <p class="section-lead">{{ inCloud ? '记录保存在云端账号中；删除会影响你自己的完成统计。' : '记录只保存在本机；删除会影响你自己的完成统计。' }}</p>
     </div>
     <p class="sr-only" role="status" aria-live="polite">{{ cancelNotice }}</p>
     <div role="group" aria-label="记录类型" class="layers">
@@ -298,7 +296,7 @@ async function confirmDelete(): Promise<void> {
         <div class="record-actions">
           <div v-if="deleteTarget && rowKey(deleteTarget) === rowKey(record)" class="confirm" role="group"
             aria-label="确认删除记录" @keydown.esc.prevent="cancelDelete">
-            <p>确认删除这条记录？删除后需要重新统计。</p>
+            <p>确认删除这条记录？</p>
             <button :ref="trackConfirm" type="button" class="danger" :disabled="busy" @click="confirmDelete">确认删除</button>
             <button type="button" class="quiet" :disabled="busy" @click="cancelDelete">取消</button>
           </div>

@@ -62,24 +62,26 @@ describe('组合框聚焦不再重复播报结果数（A 组）', () => {
   });
 });
 
-describe('未选查找方式时提示可被读到（B 组）', () => {
-  test('Tab 到两个方式按钮时，可访问描述解析到那句提示；选定后指针撤回', async () => {
+describe('查找方式按钮与查找区关联（B 组）', () => {
+  test('两个按钮始终指向查找区，选择前后均无已删除的描述引用', async () => {
     const wrapper = track(mount(NetworkBrowser, {
       props: { network: lookupNetwork(), onDate: ON_DATE, selectedLineId: '' },
     }));
     const buttons = wrapper.findAll('.modes button');
     expect(buttons).toHaveLength(2);
-    for (const button of buttons) {
-      const ids = (button.attributes('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
-      expect(ids.length).toBeGreaterThan(0);
-      const description = ids.map(id => wrapper.get(`#${id}`).text()).join(' ');
-      expect(description).toContain('请选择「按线路查找」或「按车站查找」');
-    }
-    await buttons[0].trigger('click');
-    // 选定后提示节点消失，描述指针一并撤掉，不会指向不存在的节点。
+    const finder = wrapper.get('#network-finder');
     expect(wrapper.find('#network-finder-hint').exists()).toBe(false);
-    expect(wrapper.get('.modes button').attributes('aria-describedby')).toBeUndefined();
-    expect(wrapper.find('.line-finder').exists()).toBe(true);
+    for (const button of buttons) {
+      expect(button.attributes('aria-controls')).toBe(finder.attributes('id'));
+      expect(button.attributes('aria-describedby')).toBeUndefined();
+    }
+    for (const button of buttons) {
+      await button.trigger('click');
+      expect(button.attributes('aria-describedby')).toBeUndefined();
+      expect(button.attributes('aria-controls')).toBe(finder.attributes('id'));
+      expect(finder.get('h3').text()).toBe(button.text());
+      expect(finder.find(button === buttons[0] ? '.line-finder' : '.station-finder').exists()).toBe(true);
+    }
   });
 });
 

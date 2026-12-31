@@ -32,7 +32,7 @@ export function useMapGeometry(options: {
     } catch {
       if (generation !== request) return;
       phase.value = 'error';
-      error.value = '线路真实走向暂时无法读取，当前地图使用站点连线；乘车记录与统计不受影响。';
+      error.value = '数据读取异常，线形暂使用站点间直线展示。';
     }
   }
   watch(() => [options.view(), options.network()?.snapshotId], () => {

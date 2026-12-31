@@ -160,6 +160,7 @@ describe('支线／度数≠2：不判环线，多径路目标沿用 E_MULTIPATH
     expect(hasDirectionStep(wrapper)).toBe(false);
     expect(wrapper.get('.step').text()).toBe('当前步骤：选择本段到达站');
     expect(wrapper.get('.ambiguous').text()).toContain('A');
+    expect(wrapper.get('.ambiguous .note').text()).toBe('当前线路配置异常，可通过反馈渠道报障');
     expect(wrapper.get('.ambiguous').text()).not.toContain('B');
     // 「多条径路」只对真正多径路的 A 显示；可达目标只有 B／D／E。
     expect(await optionValues(wrapper, 'adv-target')).toEqual(['B', 'D', 'E']);
@@ -260,21 +261,13 @@ describe('半环：按普通服务处理、零提示（拒绝矩阵第 3 行）'
 
     await choose(wrapper, 'adv-target', 'D');
 
-    // 选站后：步骤与状态文案完整逐字；.warn 只有普通服务的直通说明，不含环线/多径路语义。
+    // 选站后仍只有步骤与状态反馈。
     expect(wrapper.get('.step').text()).toBe('当前步骤：可回退或保存');
     expect(wrapper.get('.notice').text()).toBe('已加入一段：A → D。');
-    expect(wrapper.findAll('.warn').map(row => row.text())).toEqual([
-      '未维护该线路的直通关系；直通只认显式维护的线路对，不按连通性推断。',
-      '当前到达站没有可直通线路，如在本站下车可保存本条记录',
-    ]);
+    expect(wrapper.findAll('.warn')).toHaveLength(0);
     expect(wrapper.find('.ambiguous').exists()).toBe(false);
     expect(wrapper.find('.error').exists()).toBe(false);
     expect(hasDirectionStep(wrapper)).toBe(false);
-    for (const warn of wrapper.findAll('.warn')) {
-      expect(warn.text()).not.toContain('环线');
-      expect(warn.text()).not.toContain('多径路');
-      expect(warn.text()).not.toContain('方向');
-    }
 
     await wrapper.get('[aria-labelledby=adv-save] form').trigger('submit');
     const saved = lastSaved(wrapper);

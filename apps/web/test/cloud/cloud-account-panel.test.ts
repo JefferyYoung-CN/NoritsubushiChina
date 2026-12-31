@@ -18,6 +18,17 @@ const dataProps = {
 it('requires both privacy consents independently before registration', async () => {
   const panel = mount(CloudAccountPanel, { props: accountProps });
   await panel.get('[aria-pressed="false"]').trigger('click');
+  expect(panel.findAll('form .info p').map(p => p.text())).toEqual([
+    '本网站的云端服务托管在 AWS 位于东京的服务器，用于向用户提供线网、车站和车辆数据，并保存用户的包括邮箱、乘车记录等行踪轨迹信息在内的个人信息。',
+    '以上数据在传输和服务器上均采用加密保护，但并非端到端加密（运营方在必要排障时技术上可及）。',
+    '用户可以使用本机保存的方式以避免向云端服务传输数据。',
+    '如需撤回同意，可通过两步确认彻底删除全部云端记录。',
+  ]);
+  expect(panel.get('form .info').text()).not.toContain('/n');
+  expect(panel.findAll('label.choice').map(label => label.text())).toEqual([
+    '我已阅读并同意隐私告知摘要。',
+    '我明确知悉并同意将乘车记录发送至 AWS 位于东京的服务器并加密保存（非端到端加密，运营方技术上可及）。',
+  ]);
   const registrationCode = 'RC-1234-ABCD';
   await panel.get('input[type=email]').setValue(email);
   await panel.get('input[placeholder]').setValue(registrationCode);
@@ -68,16 +79,18 @@ it('shows independent storage modes, logout and email change for the signed-in a
 it('warns about plaintext and offers export before import', async () => {
   const panel = mount(CloudDataActions, { props: dataProps });
   expect(panel.text()).toContain(PLAINTEXT_WARNING);
-  expect(panel.text()).toContain('建议导入前先导出');
+  expect(panel.get('.info strong').text()).toBe('建议先导出备份');
   await panel.get('.info button').trigger('click');
   expect(panel.emitted('export')).toEqual([[]]);
 });
 
 it('requires a requested six-digit code and explicit replacement consent', async () => {
   const panel = mount(CloudDataActions, { props: { ...dataProps, importPreview: {
-    existingRecords: 3, incomingRecords: 2, expectedRevision: 1, warning: '将覆盖云端记录',
+    existingRecords: 3, incomingRecords: 2, expectedRevision: 1, warning: '导入将覆盖云端全部现有记录，无法撤销。',
   } } });
   const form = panel.get('form');
+  expect(form.get('.warning').text()).toBe('导入将覆盖云端全部现有记录，无法撤销。');
+  expect(form.text()).not.toContain(PLAINTEXT_WARNING);
   await form.get('button').trigger('click');
   expect(panel.emitted('send-import-code')).toEqual([[]]);
   const input = form.get('input[inputmode=numeric]');
@@ -98,12 +111,15 @@ it('requires a requested six-digit code and explicit replacement consent', async
 
 it('requests deletion then requires the exact eight-character challenge and six digits', async () => {
   const panel = mount(CloudDataActions, { props: dataProps });
+  const warning = '确认后立即彻底删除，无法恢复。全部设备将退出登录，账号保留。';
+  expect(panel.text()).not.toContain(warning);
   await panel.get('button.danger').trigger('click');
   expect(panel.emitted('request-delete-all')).toEqual([[]]);
   const requestId = 'demo-request';
   const confirmText = 'A9F2R7XB';
   await panel.setProps({ deleteChallenge: { requestId, confirmText, expiresAt, recordCount: 3 } });
   const form = panel.get('form');
+  expect(panel.get('article:last-of-type .warning').text()).toBe(warning);
   expect(form.get('strong').text()).toBe(confirmText);
   const submit = form.get<HTMLButtonElement>('button[type=submit]');
   const input = form.get('input[maxlength="8"]');
@@ -118,4 +134,6 @@ it('requests deletion then requires the exact eight-character challenge and six 
   expect(submit.element.disabled).toBe(false);
   await form.trigger('submit');
   expect(panel.emitted('confirm-delete-all')).toEqual([[{ requestId, confirmText, code }]]);
+  await panel.setProps({ deleteChallenge: null });
+  expect(panel.text()).not.toContain(warning);
 });

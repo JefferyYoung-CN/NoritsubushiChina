@@ -106,14 +106,15 @@ describe('Canvas completion map poster', () => {
     expect(credit?.value).toBe('© OpenStreetMap contributors · https://www.openstreetmap.org/copyright · ODbL 1.0');
     expect(credit?.color).toBe('#f8fafc');
     expect(credit?.y).toBeGreaterThan(1088);
+    expect(mock.texts.filter(row => row.y > 1088)).toEqual([credit]);
     expect(mock.ctx.fillRect).toHaveBeenCalledWith(0, 1088, 1600, 112);
   });
 
-  it('marks reconstructed simulated OSM data in both header and footer', () => {
+  it('keeps the OSM credit without a simulated data badge or footer note', () => {
     const mock = mockContext();
     drawCompletionMapPoster(mock.ctx, input({ sourceKind: 'simulated' }));
-    expect(mock.content()).toContain('模拟/重建数据 · 仅用于场景验证');
-    expect(mock.content()).toContain('重建/模拟数据（非真实运营）');
+    expect(mock.content()).not.toContain('模拟/重建数据 · 仅用于场景验证');
+    expect(mock.content()).not.toContain('重建/模拟数据（非真实运营）');
     expect(mock.content()).toContain('https://www.openstreetmap.org/copyright');
   });
 
@@ -122,7 +123,7 @@ describe('Canvas completion map poster', () => {
     drawCompletionMapPoster(mock.ctx, input({ sourceKind: 'simulated', attribution: '合成演示数据' }));
     expect(mock.content()).toContain('模拟数据（仅用于场景验证） · 来源：合成演示数据');
     expect(mock.content()).not.toMatch(/OpenStreetMap|OSM/);
-    expect(mock.content()).toContain('无底图模拟线形');
+    expect(mock.content()).not.toContain('无底图模拟线形');
   });
 
   it('strokes all four projected track points in one path and omits stations by default', () => {
@@ -136,8 +137,8 @@ describe('Canvas completion map poster', () => {
     expect(mock.ctx.translate).toHaveBeenCalledWith(44, 252);
     expect(mock.ctx.arc).not.toHaveBeenCalled();
     expect(mock.ctx.strokeText).not.toHaveBeenCalled();
-    expect(mock.content()).toContain('真实线形覆盖');
-    expect(mock.content()).toContain('1/1 段 OSM 轨道折线');
+    expect(mock.content()).toContain('真实线形覆盖\n1 / 1 段');
+    expect(mock.content()).not.toMatch(/无底图真实线形|按当前筛选范围统计/);
   });
 
   it.each(['not-ready', 'empty-sections', 'empty-stations', 'filtered-sections', 'missing-coordinate'])(
@@ -151,7 +152,7 @@ describe('Canvas completion map poster', () => {
       const mock = mockContext();
       expect(() => drawCompletionMapPoster(mock.ctx, { ...data, ...changed })).toThrow(
         kind === 'not-ready' ? '完乘统计尚未就绪，请完成计算后再导出地图图片。'
-          : kind === 'missing-coordinate' ? /缺少可信的经纬度坐标/ : '当前筛选范围没有可导出的线路或车站。');
+          : kind === 'missing-coordinate' ? '当前地图暂不可导出。' : '当前筛选范围没有可导出的线路或车站。');
       expect(mock.ctx.fillRect).not.toHaveBeenCalled();
       expect(mock.ctx.stroke).not.toHaveBeenCalled();
     });
@@ -161,8 +162,16 @@ describe('Canvas completion map poster', () => {
     drawCompletionMapPoster(mock.ctx, { ...data, showStations: true, summary: { ...data.summary, stationCompletionApplicable: false } });
     expect(mock.ctx.arc).toHaveBeenCalled();
     expect(mock.ctx.strokeText).toHaveBeenCalled();
-    expect(mock.content()).toContain('补录口径不计完站');
+    expect(mock.content()).toContain('真实线形覆盖');
+    expect(mock.content()).not.toMatch(/补录口径不计完站|已乘降|未乘降/);
     expect(mock.content()).not.toContain('1 / 2 站');
+  });
+
+  it('uses the page legend for station completion and missing track geometry', () => {
+    const mock = mockContext();
+    drawCompletionMapPoster(mock.ctx, input({ showStations: true, sectionGeometry: null }));
+    for (const text of ['暂按车站直连绘制', '已乘降', '未乘降', '1 / 2 站']) expect(mock.content()).toContain(text);
+    expect(mock.content()).not.toMatch(/无底图示意|以完乘统计结果为准/);
   });
 
   it('exports a PNG blob with dimensions and a deterministic filename', async () => {

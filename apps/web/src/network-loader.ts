@@ -138,33 +138,18 @@ function errorCodeOf(error: unknown): string | null {
   return typeof code === 'string' ? code : null;
 }
 
-/** 用户可读的失败说明；默认值也明确告诉用户重试是否可行。 */
+/** 加载失败统一提示，环境能力不足时保留具体建议。 */
 export function describeLoadFailure(
   code: NetworkLoadErrorCode,
   reason?: CryptoUnavailableReason,
 ): string {
   switch (code) {
-    case 'E_ASSET_MISSING':
-      return '数据文件缺失，可能是部署未完成；请重试或联系维护者。';
-    case 'E_CHECKSUM':
-      return '数据文件摘要不符，文件可能损坏或被替换；请重试。';
-    case 'E_SCHEMA':
-      return '数据文件未通过 schema 校验，已停止加载；请更新版本后重试。';
-    case 'E_SNAPSHOT':
-      return '没有覆盖所选日期的已验证快照。';
-    case 'E_NETWORK':
-      return '网络连接失败或服务不可达，请检查网络后重试。';
-    case 'E_TIMEOUT':
-      return '加载超时，请重试。';
-    case 'E_ABORT':
-      return '加载已取消。';
     case 'E_CRYPTO_UNAVAILABLE':
       return reason === 'insecure-context'
         ? '当前地址不允许使用浏览器加密接口，无法校验数据；请改用 HTTPS，或在本机通过 http://localhost 或 http://127.0.0.1 访问。'
         : '当前浏览器不支持数据校验所需的 Web Crypto 接口；请升级浏览器或改用其他现代浏览器后重试。';
-    case 'E_DECODE':
     default:
-      return '数据解析失败，请重试；若持续出现请反馈诊断信息。';
+      return '数据加载失败，请重试。';
   }
 }
 

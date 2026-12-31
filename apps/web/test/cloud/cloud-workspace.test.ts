@@ -115,6 +115,7 @@ it('loads all pages, preserves edits on conflict, exports, replaces and clears r
   last('GET', 'records/export');
   expect(exported.text).toBe(text);
   const preview = await ws.previewImport(exported.text);
+  expect(preview.warning).toBe('导入将覆盖云端全部现有记录，无法撤销。');
   reply({ challengeExpiresAt: time });
   expect(await ws.requestImportChallenge()).toEqual({ challengeExpiresAt: time });
   last('POST', 'records/import-challenges');

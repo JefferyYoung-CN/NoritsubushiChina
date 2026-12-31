@@ -16,7 +16,7 @@ const props = withDefaults(defineProps<{
   filterOptions?: boolean;
   pageSize?: number;
   maxlength?: number;
-}>(), { placeholder: '输入关键词或展开选择', emptyText: '没有匹配项，请换个关键词。', clearable: true,
+}>(), { placeholder: '', emptyText: '未查询到结果', clearable: true,
   allowCustom: false, filterOptions: true });
 const emit = defineEmits<{ 'update:modelValue': [id: string]; search: [];
   inputText: [value: string]; query: [value: string]; opened: [] }>();
@@ -210,7 +210,7 @@ onBeforeUnmount(() => {
       <input :id="id" ref="input" role="combobox" type="text" autocomplete="off" :disabled="disabled"
         :class="{ 'has-selection': allowCustom && modelValue && !textValue }"
         :maxlength="maxlength"
-        :value="value" :placeholder="open && selected ? selected.label : placeholder" :aria-expanded="open"
+        :value="value" :placeholder="open && !allowCustom && selected ? selected.label : placeholder" :aria-expanded="open"
         aria-autocomplete="list" aria-haspopup="listbox" :aria-controls="`${id}-listbox`"
         :aria-activedescendant="activeId" :aria-describedby="[describedby, `${id}-hint`].filter(Boolean).join(' ')"
         @focus="expand" @click="expand" @input="edit" @keydown="keydown"

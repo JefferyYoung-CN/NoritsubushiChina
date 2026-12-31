@@ -2,7 +2,7 @@
  * 视图切换、可用性与日期边界。
  *
  * App.vue 只做协调：六个视图、键盘左右切换（含回绕）、缺网络/缺工作区/缺日期的
- * 可读禁用原因、以及 1997-01-01～知识截止日的硬边界都在这里验证。
+ * 禁用条件、以及 1997-01-01～知识截止日的硬边界都在这里验证。
  */
 import { describe, expect, test } from 'vitest';
 import {
@@ -42,13 +42,13 @@ describe('六视图与键盘切换', () => {
 });
 
 describe('viewAvailability', () => {
-  test('缺工作区/缺日期各有可读原因，而不是空白页', () => {
+  test('工作区未打开时禁用入口，补录入口无需预选行程', () => {
     expect(viewAvailability('stats', { ...open, workspaceOpen: false }))
-      .toEqual({ enabled: false, reason: '本地工作区尚未打开，无法进入' });
+      .toEqual({ enabled: false });
     expect(viewAvailability('records', { ...open, hasTrip: false }))
-      .toEqual({ enabled: true, reason: '' });
+      .toEqual({ enabled: true });
     expect(viewAvailability('advanced', { ...open, workspaceOpen: false }))
-      .toEqual({ enabled: false, reason: '本地工作区尚未打开，无法进入' });
+      .toEqual({ enabled: false });
   });
 
   test('网络未就绪时所有视图都禁用；就绪后六视图全部可用', () => {
@@ -56,7 +56,7 @@ describe('viewAvailability', () => {
       expect(viewAvailability(view.id, { ...open, hasNetwork: false }).enabled).toBe(false);
       expect(viewAvailability(view.id, open).enabled).toBe(true);
     }
-    expect(viewAvailability('nope' as never, open)).toEqual({ enabled: false, reason: '未知视图' });
+    expect(viewAvailability('nope' as never, open)).toEqual({ enabled: false });
   });
 
   test('记录入口不要求先构建行程，但仍需打开工作区', () => {
@@ -64,13 +64,12 @@ describe('viewAvailability', () => {
     expect(viewAvailability('records', { hasNetwork: true, workspaceOpen: false, hasTrip: false }).enabled).toBe(false);
   });
 
-  test('所选日期无已验证快照时三个数据派生视图禁用且原因可读，备份不受影响', () => {
+  test('所选日期无已验证快照时数据派生视图禁用且无提示，备份不受影响', () => {
     const noSnapshot = { ...open, snapshotAvailable: false };
     for (const view of ['records', 'stats', 'map', 'advanced'] as const) {
       const availability = viewAvailability(view, noSnapshot);
       expect(availability.enabled).toBe(false);
-      expect(availability.reason).toContain('快照');
-      expect(availability.reason.length).toBeGreaterThan(10);
+      expect(availability).not.toHaveProperty('reason');
     }
     expect(viewAvailability('backup', noSnapshot).enabled).toBe(true);
   });
@@ -166,44 +165,20 @@ describe('覆盖窗口与日期夹取', () => {
 });
 
 describe('封套来源提示（envelopeNotice）', () => {
-  const REAL = {
-    sourceKind: 'real-internal-test', snapshotId: 'demo-snapshot-a',
-    onDate: '2026-06-01', coverage: { from: '2025-06-02', to: '2026-10-30' },
-  } as const;
-  const SIMULATED = {
-    sourceKind: 'simulated', snapshotId: 'simulated-demo-0001',
-    onDate: '2025-06-01', coverage: { from: '1997-01-01', to: '2025-06-01' },
-  } as const;
+  const REAL = { sourceKind: 'real-internal-test', onDate: '2026-06-01' };
 
   test('年末局部复核仅在超出原覆盖期时提示，不能误称全网已核实', () => {
     const preview = { after: '2026-10-30', message: '示例站暂定双向停靠；其他线路的年末变化尚未核实。' };
-    const selected = { ...REAL, preview, coverage: { from: '2025-06-02', to: '2026-12-31' } };
+    const selected = { ...REAL, preview };
     expect(envelopeNotice({ ...selected, onDate: '2026-10-30' })).toBeNull();
     expect(envelopeNotice({ ...selected, onDate: '2026-10-31' })).toBe(preview.message);
     expect(envelopeNotice({ ...selected, onDate: '2026-12-30' })).toBe(preview.message);
   });
 
-  test('真实封套不额外提示；模拟封套说清快照 id、覆盖窗口与“在范围内”', () => {
+  test('无局部复核时不额外提示，模拟封套不显示覆盖提示', () => {
     expect(envelopeNotice(REAL)).toBeNull();
-    const notice = envelopeNotice(SIMULATED) ?? '';
-    expect(notice).toContain('模拟重建封套');
-    expect(notice).toContain('simulated-demo-0001');
-    expect(notice).toContain('1997-01-01');
-    expect(notice).toContain('2025-06-01');
-    expect(notice).toContain('在覆盖范围内');
-    expect(notice).toContain('不代表真实运营');
-  });
-
-  test('边界日期：等于窗口两端仍算覆盖，越界要明说不在覆盖范围内', () => {
-    for (const onDate of ['1997-01-01', '2025-06-01']) {
-      expect(envelopeNotice({ ...SIMULATED, onDate })).toContain('在覆盖范围内');
+    for (const onDate of ['1996-12-31', '1997-01-01', '2025-06-01', '2025-06-02']) {
+      expect(envelopeNotice({ sourceKind: 'simulated', onDate })).toBeNull();
     }
-    for (const onDate of ['1996-12-31', '2025-06-02']) {
-      const notice = envelopeNotice({ ...SIMULATED, onDate }) ?? '';
-      expect(notice).toContain('不在覆盖范围内');
-      expect(notice).toContain(onDate);
-    }
-    // 封套没有声明覆盖窗口时不能假装已知范围。
-    expect(envelopeNotice({ ...SIMULATED, coverage: null })).toContain('没有声明覆盖范围');
   });
 });

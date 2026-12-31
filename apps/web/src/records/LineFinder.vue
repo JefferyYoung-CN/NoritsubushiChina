@@ -25,12 +25,11 @@ watch(() => [props.network, props.onDate], () => { city.value = ''; operator.val
   <section class="finder line-finder" aria-labelledby="line-finder-title">
     <h3 id="line-finder-title" class="sr-only">按线路查找</h3>
     <div class="filter-block">
-      <p id="line-finder-filter-hint" class="filter-hint">先选城市或运营商，下方线路候选会减少；改筛选会清空已选线路。</p>
       <div class="filters">
         <SearchSelect id="line-finder-city" v-model="city" label="城市" :options="cities" :disabled="disabled"
-          describedby="line-finder-filter-hint" />
+          placeholder="请输入城市名" />
         <SearchSelect id="line-finder-operator" v-model="operator" label="运营商" :options="operators" :disabled="disabled"
-          describedby="line-finder-filter-hint" />
+          placeholder="请输入运营商" />
       </div>
     </div>
     <SearchSelect :key="onDate + network.snapshotId" id="line-finder-query" label="选择物理线路"
@@ -43,6 +42,5 @@ watch(() => [props.network, props.onDate], () => { city.value = ''; operator.val
 <style scoped>
 .finder { display: grid; gap: .6rem; min-width: 0; }
 .filter-block { display: grid; gap: .45rem; padding: .7rem .8rem; border: 1px solid var(--line); border-radius: var(--radius-1); background: var(--surface-2); }
-.filter-hint { margin: 0; font-size: .85rem; line-height: 1.5; color: var(--ink-2); }
 .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .6rem; }
 </style>

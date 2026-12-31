@@ -91,7 +91,7 @@ describe('App user flows', () => {
     expect(attribution.get('a').attributes('href')).toBe('https://www.openstreetmap.org/copyright');
     const download = wrapper.get('footer a[download]');
     expect(download.attributes('href')).toBe('/application-input/coordinates-test.json');
-    expect(download.text()).toContain('下载坐标表');
+    expect(wrapper.get('.footer-downloads').text()).toBe('坐标采用 WGS-84，按 ODbL 1.0 公开：下载坐标表');
   });
   test('默认显示乘车记录，不显示概览和图片页签或面板', async () => {
     const wrapper = render(); await flushPromises();
@@ -99,22 +99,19 @@ describe('App user flows', () => {
     expect(wrapper.get('#tab-advanced').attributes('aria-selected')).toBe('true');
     expect(wrapper.get('#tab-advanced').attributes('tabindex')).toBe('0');
     expect(wrapper.findAll('[role="tabpanel"]').map(node => node.attributes('id'))).toEqual(['panel-advanced']);
-    expect(wrapper.find('#tab-overview, #tab-image, #panel-overview, #panel-image').exists()).toBe(false);
-    expect(wrapper.find('#panel-advanced .page-toolbar').exists()).toBe(true);
+    expect(wrapper.find('#tab-overview, #tab-image, #panel-overview, #panel-image, #snapshot-title, .usage').exists()).toBe(false);
     expect(wrapper.find('#adv-origin').attributes('disabled')).toBeUndefined();
-    expect(wrapper.find('.browser').exists()).toBe(false);
-    expect(wrapper.get('.envelope-notice').text()).toContain('模拟重建封套');
+    expect(wrapper.find('.browser, .envelope-notice, .source-badge, .eyebrow, .source-label, .status-dot, .page-lead').exists()).toBe(false);
     expect(wrapper.get('footer .footer-tag').text()).toBe('程序 alpha.01 · 线网数据 模拟（2024.01）');
-    expect(wrapper.find('#snapshot-title').exists()).toBe(false);
+    expect(wrapper.get('#panel-advanced .page-toolbar .date-range').text()).toBe('当前支持：1997-01-01 至 2026-10-31');
     await wrapper.get('#tab-stats').trigger('click'); await flushPromises();
-    expect(wrapper.get('.page-lead').text()).toContain('已乘坐与未乘坐情况');
+    expect(wrapper.get('.phase').text()).toBe('开发测试环境');
     const summary = wrapper.get('#panel-stats .data-panel');
     expect(summary.get('h2').text()).toBe('数据快照');
-    expect(summary.get('.read-only').text()).toBe('只读预览');
+    expect(summary.find('.read-only').exists()).toBe(false);
     expect(summary.findAll('.counts dd').map(node => node.text())).toEqual(['4站', '3段', '1条']);
     for (const text of ['snap-2024-01-01', '2024-01-01', '2030-12-31', '示例市', '未声明覆盖范围']) expect(summary.text()).toContain(text);
-    expect(wrapper.find('.browser').exists()).toBe(false);
-    expect(wrapper.get('.envelope-notice').text()).toContain('模拟重建封套');
+    expect(wrapper.find('.browser, .envelope-notice, .source-badge, .eyebrow, .source-label, .status-dot, .page-lead').exists()).toBe(false);
   });
   test('every page defaults to local today, clamped to the loaded coverage window', async () => {
     const wrapper = render(); await flushPromises();
@@ -187,20 +184,22 @@ describe('App user flows', () => {
     await wrapper.get('#tab-records').trigger('click'); await flushPromises();
     expect(wrapper.getComponent({ name: 'NetworkBrowser' }).props('network').snapshotId).toBe(historical.snapshotId);
     await wrapper.get('#records-page-date').setValue('2022-01-01'); await flushPromises();
-    expect(wrapper.get('[role="alert"]').text()).toContain('没有覆盖所选日期的已验证快照');
+    expect(wrapper.get('[role="alert"]').text()).toContain('当前所选日期不可用');
     await wrapper.get('#tab-stats').trigger('click'); await flushPromises();
     expect(wrapper.find('[role="alert"]').exists()).toBe(false);
     const calculations = mocks.calculate.mock.calls.length;
     await wrapper.get('#tab-records').trigger('click'); await flushPromises();
-    expect(wrapper.get('[role="alert"]').text()).toContain(`当前仍生效的快照：${initial.snapshotId}`);
+    expect(wrapper.get('[role="alert"]').text()).toBe('当前所选日期不可用');
+    expect(wrapper.getComponent({ name: 'RecordRouteSelector' }).props('network').snapshotId).toBe(initial.snapshotId);
     expect(wrapper.find('.browser').exists()).toBe(false);
+    expect(wrapper.get('#tab-records[aria-disabled="true"]').attributes('title')).toBeUndefined();
     expect(mocks.calculate).toHaveBeenCalledTimes(calculations);
     expect((wrapper.get('#records-page-date').element as HTMLInputElement).value).toBe('2022-01-01');
   });
   test('loading remains visible until a real load result arrives', async () => {
     mocks.load.mockImplementation(() => new Promise<NetworkLoadState>(() => {}));
     const wrapper = render(); await flushPromises();
-    expect(wrapper.text()).toContain('正在加载并校验线网数据');
+    expect(wrapper.get('.loading').text()).toBe('正在读取数据…');
     expect(wrapper.get('footer .footer-tag').text()).toBe('程序 alpha.01');
     expect(wrapper.get('#content').attributes('aria-busy')).toBe('true');
     expect(mocks.open).not.toHaveBeenCalled();
@@ -219,7 +218,7 @@ describe('App user flows', () => {
     const network = { ...fixtureNetwork(), stations: [], sections: [], services: [] };
     mocks.load.mockResolvedValue({ kind: 'ready', data: { network, networks: new Map([[network.snapshotId, network]]) } });
     const wrapper = render(); await flushPromises();
-    expect(wrapper.text()).toContain('当前数据包没有车站或区间');
+    expect(wrapper.get('.loaded .empty').text()).toBe('当前数据包为空，请重新加载。');
     await wrapper.get('#tab-stats').trigger('click'); await flushPromises();
     expect(wrapper.findAll('.counts dd').map(node => node.text())).toEqual(['0站', '0段', '0条']);
   });
@@ -230,6 +229,7 @@ describe('App user flows', () => {
     await wrapper.get('#tab-records').trigger('click'); await flushPromises();
     expect(wrapper.find('#record-note').exists()).toBe(false);
     expect(wrapper.find('button[type="submit"]').exists()).toBe(false);
+    expect(wrapper.get('.page-lead').text()).toBe('补录功能仅用于快速完善完乘情况，不建议日常使用。');
     await wrapper.get('#tab-advanced').trigger('click'); await flushPromises();
     expect(wrapper.get('#adv-origin').attributes('disabled')).toBeUndefined();
   });
@@ -347,13 +347,13 @@ describe('App user flows', () => {
     const wrapper = await basicTrip();
     mocks.select.mockImplementationOnce(() => { throw new Error('No verified coverage'); });
     await wrapper.get('.date-field input').setValue('2023-01-01'); await flushPromises();
-    expect(wrapper.text()).toContain('没有覆盖所选日期的已验证快照');
+    expect(wrapper.text()).toContain('当前所选日期不可用');
     expect(wrapper.find('button[type=submit]').exists()).toBe(false);
     expect(wrapper.find('.trip').exists()).toBe(false);
     expect(mocks.calculate).not.toHaveBeenCalled();
     await wrapper.get('#tab-stats').trigger('click'); await flushPromises();
     expect(mocks.select).toHaveBeenLastCalledWith('2026-10-30');
-    expect(wrapper.text()).not.toContain('没有覆盖所选日期的已验证快照');
+    expect(wrapper.text()).not.toContain('当前所选日期不可用');
     expect((wrapper.get('#stats-date').element as HTMLInputElement).value).toBe('2026-10-30');
   });
   test('failed save retains draft and does not report statistics success', async () => {

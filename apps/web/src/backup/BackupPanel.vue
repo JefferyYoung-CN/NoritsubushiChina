@@ -102,7 +102,6 @@ async function onFile(event: Event): Promise<void> {
     <div class="actions">
       <div class="action">
         <h3>导出</h3>
-        <p>下载一个包含全部乘车记录的正式备份文件（通用标准格式）。</p>
         <p class="plaintext-warning">{{ PLAINTEXT_WARNING }}；本服务不留存备份文件。</p>
         <button type="button" class="primary" :disabled="busy || state.phase === 'importing'" @click="onExport">
           导出备份
@@ -110,7 +109,6 @@ async function onFile(event: Event): Promise<void> {
       </div>
       <div class="action">
         <h3>导入</h3>
-        <p>支持当前正式备份文件与历史旧版备份文件；选择后先校验格式，再确认是否整份替换。</p>
         <label class="file">
           <span>选择备份文件</span>
           <input type="file" accept="application/json,.json" :disabled="!canPickFile" @change="onFile" />
@@ -134,7 +132,6 @@ async function onFile(event: Event): Promise<void> {
     <button v-if="state.phase === 'error' || state.phase === 'cancelled' || state.phase === 'imported'" type="button" class="small" @click="onReset">
       返回备份初始状态
     </button>
-    <p class="hint">备份只包含乘车记录；不包含账号、密钥或坐标原始数据。</p>
   </section>
 </template>
 
@@ -184,5 +181,4 @@ button { min-height: 44px; font: inherit; padding: 0 1rem; cursor: pointer; }
 }
 /* 无消息时不占位，但节点始终留在无障碍树里，等文本变化时由实时区域播报。 */
 .message-live { margin: 0; }
-.hint { margin: 0; color: var(--ink-3); font-size: .82rem; }
 </style>

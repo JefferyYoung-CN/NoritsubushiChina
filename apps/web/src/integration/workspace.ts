@@ -38,20 +38,6 @@ export interface WorkspaceFailureInfo {
 }
 
 /**
- * E_STORAGE 这句文案原本只按「保存记录」写，重算统计写入失败时也照念「记录未保存」（实测）。
- * 按操作给出稳定中文结果，用户才能对上自己刚才做的事。
- */
-const STORAGE_OUTCOME: Readonly<Record<WorkspaceOperation, string>> = Object.freeze({
-  open: '无法打开本地存储',
-  'save-basic': '记录未保存',
-  'save-advanced': '记录未保存',
-  remove: '记录未删除',
-  edit: '修改未保存',
-  calculate: '统计结果未更新',
-  import: '导入未完成',
-});
-
-/**
  * 存储层把 QuotaExceededError 包成 BoundaryError('E_STORAGE') 并拼上原始英文 cause 文案，
  * 直接透传会把 `IndexedDB transaction failed: The quota has been exceeded.` 显示给用户（实测）。
  * 因此按错误码给出稳定的中文文案；未识别的错误才回落到原始 message/兜底文案。
@@ -59,15 +45,8 @@ const STORAGE_OUTCOME: Readonly<Record<WorkspaceOperation, string>> = Object.fre
 export function failureMessage(code: string | undefined, error: unknown, fallback: string,
   operation?: WorkspaceOperation): string {
   switch (code) {
-    case 'E_STORAGE':
-      return operation === 'open'
-        ? '无法打开本地存储；请检查浏览器是否允许本页使用 IndexedDB 后重试。'
-        : `本地存储写入失败，${STORAGE_OUTCOME[operation ?? 'save-basic']}；请检查浏览器存储空间后重试。`;
-    case 'E_ABORT':
-      // 重算的 E_ABORT 来自输入变化（代数围栏），不是用户取消，笼统说「操作已取消」会误导。
-      return operation === 'calculate'
-        ? '统计输入已变化，统计结果未更新；请重新计算。'
-        : '操作已取消，未写入任何数据。';
+    case 'E_STORAGE': return '无法调用本地浏览器存储，请检查后重试。';
+    case 'E_ABORT': return '统计状态异常，请重新计算。';
     case 'E_CONFLICT': return '数据已被其他写入修改，本次操作未生效；请刷新后重试。';
     case 'E_DUPLICATE': return '记录编号重复，本次操作未生效；请重试。';
     case 'E_REFERENCE': return '引用的数据已不存在，本次操作未生效；请刷新后重试。';
@@ -232,7 +211,7 @@ export function createWorkspace(options: WorkspaceOptions = {}): Workspace {
         records = createRecordApplication(port, options.reviewedFor);
         return ready();
       } catch (error) {
-        return fail(error, '无法打开本地存储，请检查浏览器是否允许 IndexedDB。', 'open');
+        return fail(error, '无法调用本地浏览器存储，请检查后重试。', 'open');
       } finally {
         opening = null;
       }

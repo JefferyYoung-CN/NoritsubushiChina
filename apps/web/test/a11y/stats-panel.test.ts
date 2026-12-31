@@ -77,8 +77,8 @@ describe('统计合计可被键盘到达（走查 A21 / 发现：合计不在 Ta
 });
 
 describe('统计基准日：名称只念一次、说明不逐段重念（走查发现 4、D1）', () => {
-  test('名称只由原生 label 提供，分组不再挂 aria-labelledby', () => {
-    const wrapper = mount(StatsPanel, { props: props(), attachTo: document.body });
+  test('名称只由原生 label 提供，分组仅在有计算提示时引用说明', async () => {
+    const wrapper = mount(StatsPanel, { props: props(state('running')), attachTo: document.body });
     wrappers.push(wrapper);
     expect(wrapper.get('label[for="stats-date"]').text()).toBe('统计基准日');
     // 名称的第二个来源（分组 aria-labelledby 指向的旧 id）必须彻底不存在，否则重复随时会回来。
@@ -92,8 +92,19 @@ describe('统计基准日：名称只念一次、说明不逐段重念（走查�
     // 分组名与 label 名会各念一次，读屏器播报成「统计基准日 统计基准日」；分组不再给名称。
     expect(described[0].attributes('aria-labelledby')).toBeUndefined();
     expect(described[0].find('#stats-date').exists()).toBe(true);
-    // 说明文字本身仍完整留在页面上，只是不再被复制到三个分段上。
-    expect(wrapper.get('#stats-calc').text()).toContain('统计结果对应');
+    expect(wrapper.get('#stats-calc').text()).toBe(`正在计算 ${ON_DATE} 的统计…`);
+
+    await wrapper.setProps({ calculation: state('ready') });
+    expect(wrapper.find('#stats-calc').exists()).toBe(false);
+    expect(wrapper.get('.date-field-group').attributes('aria-describedby')).toBeUndefined();
+    expect(wrapper.get('.calc-bar button').text()).toBe('重新计算');
+  });
+
+  test('无计算提示且不可重算时不显示状态栏，也不引用空说明', () => {
+    const wrapper = mount(StatsPanel, { props: { ...props(describeCalculation(null, null, context)), data: null } });
+    wrappers.push(wrapper);
+    expect(wrapper.find('.calc-bar').exists()).toBe(false);
+    expect(wrapper.get('.date-field-group').attributes('aria-describedby')).toBeUndefined();
   });
 
   test('DateField 只把说明移交给分组，名称仍落在真正的 input 上', () => {

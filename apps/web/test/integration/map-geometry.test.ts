@@ -29,7 +29,7 @@ test('opening the map loads geometry separately and exposes a retry after failur
   app.view.value = 'map';
   await flushPromises();
   expect(app.geometry.phase.value).toBe('error');
-  expect(app.geometry.error.value).toContain('乘车记录与统计不受影响');
+  expect(app.geometry.error.value).toBe('数据读取异常，线形暂使用站点间直线展示。');
   expect(app.geometry.sections.value).toBeNull();
   await app.geometry.load();
   expect(app.geometry.phase.value).toBe('ready');

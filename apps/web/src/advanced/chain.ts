@@ -106,8 +106,6 @@ export interface ChainSummary {
   readonly legCount: number;
   readonly sectionIds: readonly string[];
   readonly serviceLineIds: readonly string[];
-  /** 与 serviceLineIds 一一对应的线路显示名；只读文案用它，内部 id 只用于保存与判定。 */
-  readonly serviceLineLabels: readonly string[];
   readonly lengthMetres: number | null;
   readonly mileageStatus: string | null;
   /** 记录起终点相同、从起点绕回起点（整圈）。 */
@@ -152,14 +150,6 @@ export function serviceName(network: TransitNetwork, serviceId: string): Service
     operatorName: operator ? operator.name : '',
     lineNames: Object.freeze(lineNames),
   });
-}
-
-/**
- * 用户可见的线路短名，供径路、直通提示等只读文案使用。未知引用不抛错也不回退内部 id：
- * 显示层宁可说“未知线路”，由各自的校验路径决定是否中断。
- */
-export function serviceLabel(network: TransitNetwork, serviceId: string): string {
-  return network.services.find((row) => row.id === serviceId)?.name ?? '未知线路';
 }
 
 function checkedDate(network: TransitNetwork, onDate: string): void {
@@ -366,7 +356,7 @@ export function resolveServicePaths(
         target: Object.freeze({
           ...target,
           reason: 'E_MULTIPATH' as const,
-          detail: '该服务在目标日期到该站存在多条径路；数据发布方可判定，录入侧不猜选。',
+          detail: '当前线路配置异常，可通过反馈渠道报障',
         }),
       });
       continue;
@@ -475,7 +465,6 @@ export function chainSummary(network: TransitNetwork, chain: ChainDraft): ChainS
   for (const leg of chain.legs) {
     if (serviceLineIds[serviceLineIds.length - 1] !== leg.serviceLineId) serviceLineIds.push(leg.serviceLineId);
   }
-  const serviceLineLabels = serviceLineIds.map((id) => serviceLabel(network, id));
   const stations: StationRef[] = [stationRef(network, chain.originStationId, chain.onDate)];
   for (const leg of chain.legs) {
     // 整圈段回到自身起点：站序里不重复列同一个站，整圈另由 loop 与摘要文案表达。
@@ -490,7 +479,6 @@ export function chainSummary(network: TransitNetwork, chain: ChainDraft): ChainS
     legCount: chain.legs.length,
     sectionIds: Object.freeze(sectionIds),
     serviceLineIds: Object.freeze(serviceLineIds),
-    serviceLineLabels: Object.freeze(serviceLineLabels),
     lengthMetres: measured ? measured.lengthMetres : 0,
     mileageStatus: measured ? measured.mileageStatus : null,
     loop: chain.legs.length > 0 && end === chain.originStationId,

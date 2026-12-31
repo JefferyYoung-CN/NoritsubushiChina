@@ -70,8 +70,11 @@ test.each([
   expect(wrapper.text()).toContain('已选车辆');
 });
 
-test('键盘确认和输入法回车分开处理，关联名称在空手填框显示', async () => {
+test('键盘确认和输入法回车分开处理，关联信息显示在车辆卡片，手填框占位符留空', async () => {
   const wrapper = setup({ modelValue: { model: '', number: '', formation: '' } });
+  const fields = wrapper.findAll('.vehicle-grid input');
+  expect(fields.map(field => field.attributes('placeholder'))).toEqual(['', '', '']);
+  for (const field of fields) expect(field.attributes('aria-describedby')).toBe(`${field.attributes('id')}-hint`);
   const input = wrapper.get('input[id$="-number"]');
   await input.trigger('focus');
   await input.setValue('EX001');
@@ -84,10 +87,14 @@ test('键盘确认和输入法回车分开处理，关联名称在空手填框�
   expect(enter.defaultPrevented).toBe(true);
   expect(wrapper.emitted('update:vehicleRef')?.at(-1)).toEqual([carRef]);
   expect((input.element as HTMLInputElement).value).toBe('');
-  expect(input.attributes('placeholder')).toBe('EX001');
+  expect(input.attributes('placeholder')).toBe('');
+  expect(wrapper.get('.vehicle-association').text()).toContain('EX001');
+  await input.trigger('focus');
+  expect(input.attributes('placeholder')).toBe('');
   await button(wrapper, '解除车辆关联').trigger('click');
   expect(wrapper.emitted('update:vehicleRef')?.at(-1)).toEqual([dismissed]);
-  expect(input.attributes('placeholder')).toContain('输入关键词');
+  expect(input.attributes('placeholder')).toBe('');
+  expect(wrapper.get('.vehicle-association').text()).toContain('已解除车辆关联');
 });
 
 test('自由输入、失焦、清空与日期变化均保留旧关联', async () => {

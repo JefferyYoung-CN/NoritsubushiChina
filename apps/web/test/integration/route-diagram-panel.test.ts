@@ -126,7 +126,7 @@ describe('线路图面板：着色、停运与本次所选', () => {
     const wrapper = mount(RouteDiagramPanel, { props: { network: { ...base, sections: [] }, onDate: ON_DATE,
       selectedLineId: 'L1', completion: ready([]) } });
     wrappers.push(wrapper);
-    expect(wrapper.text()).toContain('该线路当日没有可用区间');
+    expect(wrapper.get('[role="status"]').text()).toBe('该线路当日没有运营区段，请核实线路名和日期');
     expect(wrapper.findComponent({ name: 'RouteDiagram' }).exists()).toBe(false);
   });
 });

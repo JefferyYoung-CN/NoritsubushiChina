@@ -61,7 +61,7 @@ export function describeCalculation(
     resultSnapshotId: context?.snapshotId ?? null,
   };
   if (!calculation) {
-    return { ...base, kind: hasResult ? 'ready' : 'none', message: hasResult ? '已有统计结果。' : '尚未计算统计。' };
+    return { ...base, kind: hasResult ? 'ready' : 'none', message: '' };
   }
   switch (calculation.status) {
     case 'failed':
@@ -97,10 +97,10 @@ export function describeCalculation(
     case 'ready':
     default:
       if (!hasResult) {
-        return { ...base, kind: 'none', message: '尚无统计结果，请重算。', retryable: true };
+        return { ...base, kind: 'none', message: '', retryable: true };
       }
       if (matchesCalculation(context, expected)) {
-        return { ...base, kind: 'ready', message: `统计结果对应 ${expected.onDate}。`, retryable: true };
+        return { ...base, kind: 'ready', message: '', retryable: true };
       }
       return {
         ...base,

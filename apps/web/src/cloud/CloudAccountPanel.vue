@@ -1,7 +1,7 @@
 ﻿<script setup lang="ts">
 import { ref, watch } from 'vue';
 import type { CloudAccount } from './auth-store';
-import { PRIVACY_NOTICE_SUMMARY, PRIVACY_NOTICE_VERSION } from './config';
+import { PRIVACY_NOTICE_PARAGRAPHS, PRIVACY_NOTICE_VERSION } from './config';
 
 const props = defineProps<{
   mode: 'local' | 'cloud';
@@ -63,14 +63,17 @@ function register() {
         <label>维护者发放的注册码
           <input v-model.trim="registrationCode" placeholder="RC-XXXX-XXXX" required />
         </label>
-        <p class="info">隐私告知摘要（{{ PRIVACY_NOTICE_VERSION }}）<br />{{ PRIVACY_NOTICE_SUMMARY }}</p>
+        <div class="info">
+          隐私告知摘要（{{ PRIVACY_NOTICE_VERSION }}）
+          <p v-for="paragraph in PRIVACY_NOTICE_PARAGRAPHS" :key="paragraph">{{ paragraph }}</p>
+        </div>
         <label class="choice">
           <input v-model="privacy" type="checkbox" required />
-          我已阅读并同意隐私告知摘要（含 15 项可选乘车记录信息、仅用于个人存档与统计）
+          我已阅读并同意隐私告知摘要。
         </label>
         <label class="choice">
           <input v-model="sensitive" type="checkbox" required />
-          我明确知悉并同意将乘车记录（行踪轨迹类敏感个人信息）加密保存于 AWS 东京服务器，且运营方技术上可及、非端到端加密
+          我明确知悉并同意将乘车记录发送至 AWS 位于东京的服务器并加密保存（非端到端加密，运营方技术上可及）。
         </label>
         <p v-if="!privacy || !sensitive" class="warning">请分别勾选以上两项隐私同意后再提交注册。</p>
         <button type="submit" :disabled="busy || !privacy || !sensitive || !registrationCode">提交注册</button>
@@ -134,6 +137,7 @@ summary { line-height: 44px; font-weight: 600; color: var(--brand); }
 button, input:not([type=checkbox]) { min-height: 44px; min-width: 0; padding: .5rem .8rem; border: 1px solid var(--line-strong); border-radius: var(--radius-1); font: inherit; }
 button[aria-pressed=true], button[type=submit] { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 600; }
 button:disabled { cursor: not-allowed; opacity: .55; }
+.info p { margin-top: .5rem; }
 .info, .warning { padding: .65rem .85rem; border-radius: var(--radius-1); font-size: .86rem; background: var(--info-soft); border: 1px solid var(--info-border); color: var(--info-ink); }
 .warning { background: var(--warn-soft); border-color: var(--warn-border); color: var(--warn-ink); }
 [role=status]:empty, [role=alert]:empty { margin-block: -.4rem; }

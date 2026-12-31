@@ -42,7 +42,6 @@ watch(() => props.vehicleRef.matchStatus, status => {
     </template>
     <template v-else-if="choice">
       <p><strong>已选车辆</strong> {{ choice.model }}<template v-if="choice.formation"> · 编成 {{ choice.formation }}</template><template v-if="choice.number"> · 车号 {{ choice.number }}</template></p>
-      <p>按乘车日期关联，上线日期按批次推定。车辆完乘统计尚未开放。</p>
     </template>
     <p v-else>未能匹配该日期的车辆，已保存的关联会保留。</p>
   </div>

@@ -31,7 +31,7 @@ describe('禁用态：缺坐标或没有站点', () => {
   it('没有站点时给出空状态说明，不画任何图形', () => {
     const scene = unavailableScene({ network: makeNetwork(), ...BASE });
     expect(scene.reason).toBe('empty');
-    expect(scene.message).toContain('没有可展示的车站');
+    expect(scene.message).toBe('当前选择范围内无可展示内容。');
     expect('frame' in scene).toBe(false);
   });
 
@@ -45,7 +45,8 @@ describe('禁用态：缺坐标或没有站点', () => {
     const scene = unavailableScene({ network, ...BASE });
     expect(scene.reason).toBe('missing-coordinate');
     expect(scene.missingStationIds).toEqual(['s2']);
-    expect(scene.message).toContain('缺少可信的经纬度坐标');
+    expect(scene.stationCount).toBe(2);
+    expect(scene.message).toBe('');
     // 绝不伪造坐标：禁用态不产出任何投影或点位。
     expect('stations' in scene).toBe(false);
   });

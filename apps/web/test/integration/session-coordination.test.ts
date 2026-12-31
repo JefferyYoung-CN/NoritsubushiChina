@@ -332,7 +332,7 @@ describe('保存失败后的重试入口', () => {
     await wrapper.get('form.form').trigger('submit');
     await flushPromises();
     const failureBanner = wrapper.get('.app-error').text();
-    expect(failureBanner).toContain('记录未保存');
+    expect(failureBanner).toContain('无法调用本地浏览器存储，请检查后重试。');
     expect(buttonLabels(wrapper)).toContain('重试保存');
     const firstSave = cfg.add.mock.calls[0];
     expect(cfg.open).toHaveBeenCalledTimes(1);

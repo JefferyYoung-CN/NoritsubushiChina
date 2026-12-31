@@ -10,8 +10,12 @@ test('线网版本与内部快照标识分行展示，模拟包不显示正式�
   const metadata = () => Object.fromEntries(wrapper.findAll('.metadata div').map(row =>
     [row.get('dt').text(), row.get('dd').text()]));
 
+  expect(wrapper.get('.section-lead').text()).toBe('当前数据包概况');
   expect(metadata()).toMatchObject({ 线网数据版本: '模拟（2024.01）', 内部快照标识: overview.snapshotId });
   await wrapper.setProps({ overview: { ...overview, sourceKind: 'real-internal-test', snapshotId: 'test-real' } });
   expect(metadata()).toMatchObject({ 线网数据版本: '2026.12.02', 内部快照标识: 'test-real' });
+  expect(wrapper.find('.note').exists()).toBe(false);
+  await wrapper.setProps({ overview: { ...overview, stationCount: 0 } });
+  expect(wrapper.get('.empty').text()).toBe('当前数据包异常，请反馈报障');
   wrapper.unmount();
 });

@@ -22,7 +22,7 @@ export const SECTION_STYLE: Readonly<Record<Exclude<SectionStatus, 'retired'>, S
 
 export const HIGHLIGHT_STROKE = '#0f766e';
 export const RETIRED_SECTION_STYLE = {
-  stroke: '#64748b', dash: '4 4', width: 2, description: '废线区间（短虚线）',
+  stroke: '#64748b', dash: '4 4', width: 2, description: '废线区间（点线）',
 } as const;
 export const UNCOMPLETED_STROKE = '#cbd5e1';
 export const VISITED_STATION_FILL = '#0f766e';

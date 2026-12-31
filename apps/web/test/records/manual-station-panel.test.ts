@@ -57,6 +57,8 @@ describe('手动选站面板、回显行与焦点归位', () => {
     const wrapper = mountSelector();
     await openManual(wrapper);
     expect(wrapper.find('#record-origin').exists()).toBe(true);
+    expect(wrapper.get('#record-origin').attributes('aria-describedby')).toBe('record-origin-hint');
+    expect(wrapper.get('#record-destination').attributes('aria-describedby')).toContain('destination-help');
     expect(wrapper.get('#record-destination').attributes('disabled')).toBeDefined();
     expect(wrapper.get('#destination-help').text()).toContain('请先选择出发站');
     await choose(wrapper, 'record-origin', 'A');
@@ -206,12 +208,31 @@ describe('手动选站面板、回显行与焦点归位', () => {
     expect(wrapper.get('.notice-line').text()).toBe('已清除出发站与到达站。');
   });
 
-  test('没有区间摘要行时跳过线路图落到区块并播报', async () => {
+  test('未选起终点时跳过线路图落到区块并播报', async () => {
     const wrapper = mountSelector({ attach: true });
     expect(wrapper.find('.interval-summary').exists()).toBe(false);
     await wrapper.get('.diagram-skip').trigger('click');
     await flushPromises();
     expect(document.activeElement).toBe(wrapper.get('.trip').element);
     expect(wrapper.get('.notice-line').text()).toContain('已跳过线路图');
+  });
+
+  test('环线已选起终点时保留路径详情，跳过线路图仍聚焦区块并播报', async () => {
+    const base = lookupNetwork();
+    const network = {
+      ...base,
+      lines: [{ ...base.lines[0], isLoop: true, foldStationId: 'A',
+        directions: [{ label: '外环', fromStationId: 'A', toStationId: 'B' }] }],
+      sections: [...base.sections, { ...base.sections[0], id: 'sCA', fromStationId: 'C', toStationId: 'A' }],
+    };
+    const wrapper = mountSelector({ network, attach: true });
+    await wrapper.setProps({ modelValue: { physicalLineId: 'L1', fromStationId: 'A', toStationId: 'B' } });
+    expect(wrapper.get('.callout').text()).toBe('环线已自动展开，跨过站A的乘坐请分两次录入。');
+    expect(wrapper.get('.trip details p').text()).toBe('站A → 站B');
+    expect(wrapper.find('.interval-summary').exists()).toBe(false);
+    await wrapper.get('.diagram-skip').trigger('click');
+    await flushPromises();
+    expect(document.activeElement).toBe(wrapper.get('.trip').element);
+    expect(wrapper.get('.notice-line').text()).toBe('已跳过线路图，当前在「选择乘车区间」。');
   });
 });

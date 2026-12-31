@@ -118,11 +118,9 @@ export function summaryTotal(summary: StatSummary, basis: StatisticsBasis): stri
 }
 
 function noteOf(summary: StatSummary): string {
-  const notes: string[] = [];
-  if (summary.denominator.noMileageLabel) notes.push('该范围内无里程数据，按区间数统计');
-  if (summary.denominator.mileageStatus === 'incomplete') notes.push('里程不完整');
-  if (summary.denominator.mileageStatus === 'not-provided') notes.push('未提供里程');
-  return notes.join('；');
+  const { noMileageLabel, mileageStatus } = summary.denominator;
+  return noMileageLabel || mileageStatus === 'incomplete' || mileageStatus === 'not-provided'
+    ? '部分区段缺少里程数据，暂按区间数统计' : '';
 }
 
 /** 生成当前口径下的行；area 未知时显示全部城市并给出说明由调用方展示。 */
@@ -174,14 +172,6 @@ export function statisticsRows(
     }
   }
   return rows;
-}
-
-export function statisticsSubtitle(data: StatisticsData, scope: StatisticsScope): string {
-  const area = scope.dimension === 'operators' ? '按运营商' : scope.dimension === 'physicalLines' ? '按物理线路' : scope.dimension === 'lines' ? '按运营线路'
-    : scope.area === 'all' ? '按城市' : `城市 ${scope.area}`;
-  const temporaryScope = scope.dimension === 'operators' || scope.dimension === 'physicalLines' || scope.dimension === 'lines' ? '全网' : '';
-  const temporary = data.temporarySectionCount > 0 ? `；${temporaryScope}临时停运 ${data.temporarySectionCount} 个区间` : '';
-  return `${data.onDate} · ${area} · ${scope.basis === 'mileage' ? '里程口径' : '区间数口径'} · ${scope.includeRetired ? '含废线' : '不含废线'}${temporary}`;
 }
 
 export function allCityOptions(

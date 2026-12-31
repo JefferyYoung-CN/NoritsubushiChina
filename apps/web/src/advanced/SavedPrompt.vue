@@ -111,7 +111,7 @@ async function submit(): Promise<void> {
   <section class="saved-prompt" aria-labelledby="adv-saved">
     <h2 id="adv-saved" ref="heading" tabindex="-1">乘车记录已保存</h2>
     <p role="status">{{ saved.message }}</p>
-    <p>要补充本次乘车的车辆与列车信息吗？可以跳过，以后在「查看记录」中补录。</p>
+    <p>要立即补充详细信息吗？</p>
     <button v-if="!filling" type="button" class="primary" :disabled="disabled" @click="showVehicle">填写车辆与乘车信息</button>
     <form ref="form" :class="{ 'sr-only': !filling }" novalidate @submit.prevent="submit">
       <RideDetailsFields

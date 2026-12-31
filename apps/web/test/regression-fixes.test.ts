@@ -91,7 +91,7 @@ describe('storage error mapping', () => {
   test('quota exhaustion becomes a Chinese E_STORAGE message, raw English never leaks', () => {
     const error = Object.assign(new Error('IndexedDB transaction failed: The quota has been exceeded.'), { code: 'E_STORAGE' });
     const message = failureMessage('E_STORAGE', error, '兜底');
-    expect(message).toContain('本地存储写入失败');
+    expect(message).toBe('无法调用本地浏览器存储，请检查后重试。');
     expect(message).not.toContain('quota');
   });
   test('unknown errors keep their own message and fallback', () => {
@@ -375,11 +375,12 @@ describe('App shell accessibility', () => {
   });
   afterEach(() => { for (const wrapper of wrappers.splice(0)) wrapper.unmount(); });
 
-  test('skip link target is focusable and the usage note states the single-writer constraint', async () => {
+  test('skip link reaches a focusable target without the usage note', async () => {
     const wrapper = render();
     await flushPromises();
     expect(wrapper.find('#content').attributes('tabindex')).toBe('-1');
-    expect(wrapper.text()).toContain('单写者约束');
+    expect(wrapper.get('.skip-link').attributes('href')).toBe('#content');
+    expect(wrapper.text()).not.toContain('单写者约束');
   });
 
   test('status is announced once, aria-controls only points at a rendered panel, title follows the view', async () => {
@@ -398,15 +399,16 @@ describe('App shell accessibility', () => {
     expect(wrapper.find('#tab-stats').attributes('aria-controls')).toBe('panel-stats');
   });
 
-  test('removed views have no tabs or panels and usage keeps the manual acceptance warning', async () => {
+  test('removed views and usage warnings are absent while the footer credit remains', async () => {
     const wrapper = render();
     await flushPromises();
     expect(wrapper.find('#tab-image').exists()).toBe(false);
     expect(wrapper.find('#panel-image').exists()).toBe(false);
     expect(wrapper.find('#tab-overview').exists()).toBe(false);
     expect(wrapper.find('#panel-overview').exists()).toBe(false);
-    expect(wrapper.get('.usage').text()).not.toContain('图片');
-    expect(wrapper.get('.usage').text()).toContain('仍需人工验收');
+    expect(wrapper.find('.usage, #usage-title').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('仍需人工验收');
+    expect(wrapper.get('footer .app-attribution').text()).toContain('© OpenStreetMap contributors');
   });
 
   test('the wordmark accessible name contains its visible text', async () => {

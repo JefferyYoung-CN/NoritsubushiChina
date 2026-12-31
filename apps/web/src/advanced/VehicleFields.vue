@@ -3,7 +3,6 @@ import { computed, ref, useId } from 'vue';
 import type { VehicleDetails, VehicleRef } from '../../../../packages/application/records.mjs';
 import SearchSelect from '../components/SearchSelect.vue';
 import VehicleAssociation from './VehicleAssociation.vue';
-import VehicleQueryNotice from './VehicleQueryNotice.vue';
 import type { VehicleChoice } from './useVehicleLibrary';
 import { useVehicleLookup } from './useVehicleLookup';
 
@@ -63,23 +62,20 @@ const emptyText = computed(() => !props.occurredOn ? '请先确定乘车日期�
 <template>
   <fieldset :disabled="disabled" class="vehicle-fields">
     <legend>车辆信息（均可选）</legend>
-    <VehicleQueryNotice />
     <div class="vehicle-grid">
       <template v-for="field in fields" :key="field.key">
         <SearchSelect v-if="available" :id="`${id}-${field.key}`" :label="field.label"
           :model-value="selected ? choiceId(field.key, selected) : ''"
           :options="activeField === field.key ? activeOptions : emptyOptions"
           :text-value="modelValue[field.key]" allow-custom :filter-options="false" :page-size="50"
-          :maxlength="100" :placeholder="selected?.[field.key] || '输入关键词搜索，也可手填'"
-          :empty-text="emptyText" :disabled="disabled" :describedby="`${id}-hint`"
+          :maxlength="100" placeholder=""
+          :empty-text="emptyText" :disabled="disabled"
           @opened="open(field.key)" @query="query = $event"
           @input-text="update(field.key, $event)" @update:model-value="select(field.key, $event)" />
         <label v-else>{{ field.label }}<input :value="modelValue[field.key]" maxlength="100"
           @input="update(field.key, ($event.target as HTMLInputElement).value)" /></label>
       </template>
     </div>
-    <p :id="`${id}-hint`">{{ available ? '输入后从候选中选择，也可直接手填。选择车辆会保留原有手填内容。' : '只填知道的项目即可。' }}</p>
-    <p v-if="available">按乘车日期查询。上线日期按批次推定，后续到货的车可能被提前列出。</p>
     <p v-if="activeField && state === 'loading'" role="status">正在加载车辆库…</p>
     <p v-if="activeField && truncated" role="status">已显示前 20 个候选，请继续输入缩小范围。</p>
     <div v-if="activeField && state === 'error'" class="load-error">
