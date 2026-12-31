@@ -311,21 +311,29 @@ describe('记录页只创建基础完乘', () => {
     await single.get('#record-note').setValue('单段');
     await single.get('form.form').trigger('submit');
     const singleId = (single.emitted('add')![0][0] as { id: string }).id;
-    await single.setProps({ savedRecordId: singleId,
+    await single.setProps({ busy: true, facts: { basic: [fact()], advanced: [] } });
+    expect(single.find('.save-preview').exists()).toBe(false);
+    await single.setProps({ busy: false, savedRecordId: singleId,
       lastSave: { total: 2, covered: 1, runs: [{ id: singleId, fromStationId: 'B', toStationId: 'D', sectionIds: ['sBD'] }] } });
     expect(single.text()).toContain('补录已保存：站B→站D。');
     expect((single.get('#record-note').element as HTMLInputElement).value).toBe('');
+    await single.setProps({ view: null });
+    expect(single.get('.feedback').text()).toBe('补录已保存：站B→站D。');
+    expect(single.find('.save-preview, form, [role="alert"]').exists()).toBe(false);
+    await single.setProps({ view });
+    expect(single.find('.feedback').exists()).toBe(false);
 
     // 多段：反馈列出拆分后的每一段。
     const split = render([]);
     await split.get('#record-note').setValue('多段');
     await split.get('form.form').trigger('submit');
     const splitId = (split.emitted('add')![0][0] as { id: string }).id;
-    await split.setProps({ savedRecordId: splitId, lastSave: { total: 4, covered: 2, runs: [
+    await split.setProps({ view: null, savedRecordId: splitId, lastSave: { total: 4, covered: 2, runs: [
       { id: splitId, fromStationId: 'A', toStationId: 'B', sectionIds: ['sAB'] },
       { id: `${splitId}-2`, fromStationId: 'C', toStationId: 'D', sectionIds: ['sCD'] },
     ] } });
     expect(split.text()).toContain('补录已拆分为 2 段保存：站A→站B、站C→站D。');
+    await split.setProps({ view });
     expect((split.get('#record-note').element as HTMLInputElement).value).toBe('');
 
     // 全部已记录：不产生新记录，备注保留，避免让人以为输入已被采纳。
@@ -333,9 +341,12 @@ describe('记录页只创建基础完乘', () => {
     await duplicate.get('#record-note').setValue('重复');
     await duplicate.get('form.form').trigger('submit');
     const duplicateId = (duplicate.emitted('add')![0][0] as { id: string }).id;
-    await duplicate.setProps({ savedRecordId: duplicateId, lastSave: { total: 1, covered: 1, runs: [] } });
+    await duplicate.setProps({ facts: { basic: [fact()], advanced: [] },
+      savedRecordId: duplicateId, lastSave: { total: 1, covered: 1, runs: [] } });
     expect(duplicate.text()).toContain('本次区间全部此前已记录，未产生新记录。');
     expect((duplicate.get('#record-note').element as HTMLInputElement).value).toBe('重复');
+    await duplicate.get('#record-note').setValue('下一次备注');
+    expect(duplicate.find('.feedback').exists()).toBe(false);
   });
 
   test('保存失败保留备注且可重试；重算失败保留已有重试入口', async () => {

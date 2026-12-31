@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import type { TransitNetwork } from '../../../packages/application/reader.mjs';
 import { ATTRIBUTION } from '../../../packages/application/development-input.mjs';
 import { errorFeedback, type InputLoader, type InputOverview } from './input';
@@ -125,6 +125,11 @@ const tripResult = computed(() => {
   return buildPhysicalTrip(current, { onDate: onDate.value, ...trip.value });
 });
 const tripView = computed(() => (tripResult.value?.ok ? tripResult.value.view : null));
+watch(savedRecordId, id => {
+  if (id && (lastSave.value === null || lastSave.value.runs.length > 0)) {
+    trip.value = { ...trip.value, fromStationId: '', toStationId: '' };
+  }
+});
 const basicDateError = computed(() => rideDateError(tripView.value?.onDate ?? onDate.value, rideDateMax.value));
 const tripMessage = computed(() => (tripResult.value && !tripResult.value.ok ? tripResult.value.message : ''));
 const expected = computed(() => currentCalculation(onDate.value, network.value?.snapshotId ?? ''));
@@ -431,7 +436,7 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
         :available="!snapshotError" :disabled="busy || !!snapshotError" :message="tripMessage"
         :can-recalculate="workspaceOpen && !snapshotError"
         @recalculate="recalculate" />
-      <RecordsPanel v-if="tripView" :network="network" :view="tripView" :facts="session.snapshot?.facts ?? { basic: [], advanced: [] }"
+      <RecordsPanel v-if="tripView || savedRecordId" :network="network" :view="tripView" :facts="session.snapshot?.facts ?? { basic: [], advanced: [] }"
         :reviewed="reviewedFor(network.snapshotId)" :busy="busy || !!snapshotError" :saved-record-id="savedRecordId" :last-save="lastSave"
         :alert="basicDateError ? { message: basicDateError, retryable: false }
           : failure?.operation === 'save-basic' ? { message: failure.message, retryable: failure.retryable, action: 'save' } : null"

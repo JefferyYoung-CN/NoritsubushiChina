@@ -85,7 +85,7 @@ export function useChainEditor(props: EditorProps, events: EditorEvents) {
   }
 
   // 进阶页不暴露内部站码：候选副说明只留城市名，主文本仍按站名规则消歧。
-  const stations = computed(() => stationOptions(props.network, props.onDate, { includeCode: false }));
+  const stations = computed(() => stationOptions(props.network, props.onDate));
   const availableServices = computed(() => {
     const chain = draft.value;
     if (!chain || chain.legs.length > 0) return [];

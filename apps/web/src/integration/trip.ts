@@ -79,37 +79,27 @@ export function serviceCandidates(network: TransitNetwork, onDate: string): read
     .sort((a, b) => a.label.localeCompare(b.label, 'zh-Hans-CN'));
 }
 
-/**
- * 手动候选的副说明：默认「城市 · 站码」，只用于补充识别与检索，主文本仍是 display_label。
- * 传 includeCode:false 时只留城市名（进阶页不暴露内部站码），城市缺失也不再回退城市 id。
- */
+/** 手动候选的副说明只显示城市名；缺失时留空，不向界面暴露内部标识。 */
 export function stationDescription(
   network: TransitNetwork,
   stationId: string,
-  options: { readonly includeCode?: boolean } = {},
 ): string {
   const station = network.stations.find(row => row.id === stationId);
-  const city = network.cities.find(row => row.id === station?.cityId)?.name ?? '';
-  const parts = options.includeCode === false
-    ? [city]
-    : [city || station?.cityId || '', station?.code ?? stationId];
-  return parts.filter(part => part.length > 0).join(' · ');
+  return network.cities.find(row => row.id === station?.cityId)?.name ?? '';
 }
 
 /**
  * 当日办客车站的候选（手动选站、按车站查找共用）。
- * 主文本是日期有效的 display_label（最小充分消歧），副说明默认保留「城市 · 站码」，
- * 因此按站名、城市、站码都仍可检索；进阶页不需要站码检索，传 includeCode:false。
+ * 主文本是日期有效的 display_label（最小充分消歧），副说明只显示城市名。
  */
 export function stationOptions(
   network: TransitNetwork,
   onDate: string,
-  options: { readonly includeCode?: boolean } = {},
 ): readonly { id: string; label: string; description: string }[] {
   const labels = buildStationLabels(network, onDate);
   return network.stations
     .filter(station => network.passengerPeriods.some(period => period.stationId === station.id && period.kind === 'passenger' && active(period, onDate)))
     .map(station => ({ id: station.id, label: labels.get(station.id)?.label ?? station.name,
-      description: stationDescription(network, station.id, options) }))
+      description: stationDescription(network, station.id) }))
     .sort((a, b) => a.label.localeCompare(b.label, 'zh-Hans-CN'));
 }

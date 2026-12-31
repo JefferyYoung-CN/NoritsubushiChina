@@ -70,7 +70,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.calculate.mockReset();
   mocks.derived = null;
-  mocks.calculation = { status: 'pending', generation: 0, context: null, error: null };
+  mocks.calculation = { status: 'ready', generation: 1, context: {
+    onDate: '2026-10-30', snapshotId: 'snap-2024-01-01', algorithmVersion: COMPLETION_ALGORITHM_VERSION }, error: null };
   mocks.facts = { basic: [], advanced: [] };
   mocks.select.mockReturnValue({ snapshotId: 'snap-2024-01-01' });
   const network = fixtureNetwork();
@@ -222,16 +223,15 @@ describe('App user flows', () => {
     await wrapper.get('#tab-stats').trigger('click'); await flushPromises();
     expect(wrapper.findAll('.counts dd').map(node => node.text())).toEqual(['0站', '0段', '0条']);
   });
-  test('workspace opens after loading; records and advanced entry require no pre-existing trip', async () => {
-    const wrapper = render(); await flushPromises();
-    expect(mocks.open).toHaveBeenCalledOnce(); expect(mocks.calculate).not.toHaveBeenCalled();
+  test('零记录工作区打开后自动计算一次，录入无需预先选择行程', async () => {
+    mocks.calculation = { status: 'pending', generation: 0, context: null, error: null }; const wrapper = render(); await flushPromises();
+    expect(mocks.open).toHaveBeenCalledOnce(); expect(mocks.calculate).toHaveBeenCalledOnce();
     for (const id of ['records', 'saved', 'stats', 'map', 'backup', 'advanced']) expect(wrapper.get(`#tab-${id}`).attributes('aria-disabled')).toBeUndefined();
     await wrapper.get('#tab-records').trigger('click'); await flushPromises();
-    expect(wrapper.find('#record-note').exists()).toBe(false);
-    expect(wrapper.find('button[type="submit"]').exists()).toBe(false);
+    expect(wrapper.find('#record-note, button[type="submit"]').exists()).toBe(false);
     expect(wrapper.get('.page-lead').text()).toBe('补录功能仅用于快速完善完乘情况，不建议日常使用。');
     await wrapper.get('#tab-advanced').trigger('click'); await flushPromises();
-    expect(wrapper.get('#adv-origin').attributes('disabled')).toBeUndefined();
+    expect(wrapper.get('#adv-origin').attributes('disabled')).toBeUndefined(); expect(mocks.calculate).toHaveBeenCalledOnce();
   });
   test('arrow navigation moves selection and keyboard focus to the selected tab', async () => {
     const wrapper = mount(App, { attachTo: document.body }); wrappers.push(wrapper);
@@ -264,22 +264,23 @@ describe('App user flows', () => {
     expect(wrapper.get('label[for="stats-date"]').text()).toBe('统计基准日');
     expect(wrapper.get<HTMLInputElement>('input[type="checkbox"]').element.checked).toBe(true);
   });
-  test('basic save keeps input until committed and triggers statistics', async () => {
+  test('补录保存成功后清空起终点、保留线路并显示回执', async () => {
     const wrapper = await basicTrip();
-    await wrapper.get('#record-note').setValue('test note');
-    await wrapper.get('form.form').trigger('submit'); await flushPromises();
+    await wrapper.get('#record-note').setValue('test note'); await wrapper.get('form.form').trigger('submit'); await flushPromises();
     expect(mocks.add).toHaveBeenCalledOnce(); expect(mocks.calculate).toHaveBeenCalledOnce();
-    expect((wrapper.get('#record-note').element as HTMLInputElement).value).toBe('');
+    expect(wrapper.getComponent({ name: 'RecordRouteSelector' }).props('modelValue')).toEqual({ physicalLineId: 'L1', fromStationId: '', toStationId: '' });
+    expect(wrapper.find('#record-note, .save-preview').exists()).toBe(false);
+    expect(wrapper.get('.feedback').text()).toContain('补录已保存');
   });
   test('完全重复的保存不冒充「记录已保存」，状态播报如实说明未产生新记录', async () => {
     mocks.add.mockReturnValueOnce({ lastSave: { total: 1, covered: 1, runs: [] } });
     const wrapper = await basicTrip();
-    await wrapper.get('form.form').trigger('submit'); await flushPromises();
+    await wrapper.get('#record-note').setValue('保留备注'); await wrapper.get('form.form').trigger('submit'); await flushPromises();
     const status = wrapper.findAll('p.sr-only').find(node => node.attributes('role') === 'status')!;
-    expect(status.text()).toContain('未产生新记录');
-    expect(status.text()).not.toContain('记录已保存');
-    expect(wrapper.get('.feedback').text()).toContain('未产生新记录');
-    expect(wrapper.get('.feedback').text()).not.toContain('记录已保存');
+    expect(status.text()).toContain('未产生新记录'); expect(status.text()).not.toContain('记录已保存');
+    expect(wrapper.get('.feedback').text()).toContain('未产生新记录'); expect(wrapper.get('.feedback').text()).not.toContain('记录已保存');
+    expect(wrapper.getComponent({ name: 'RecordRouteSelector' }).props('modelValue')).toEqual({ physicalLineId: 'L1', fromStationId: 'A', toStationId: 'B' });
+    expect(wrapper.get<HTMLInputElement>('#record-note').element.value).toBe('保留备注');
   });
   test('线路图完乘着色随保存成功与切换日期后的重算刷新，重算前只画中性线', async () => {
     mocks.calculate.mockImplementation((_network: unknown, onDate: string) => {

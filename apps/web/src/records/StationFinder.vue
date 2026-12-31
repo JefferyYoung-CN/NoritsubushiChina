@@ -19,7 +19,7 @@ watch(() => [props.network, props.onDate], () => choose(''));
   <section class="finder station-finder" aria-labelledby="station-finder-title">
     <h3 id="station-finder-title" class="sr-only">按车站查找</h3>
     <SearchSelect :key="onDate + network.snapshotId" id="station-finder-query" label="查找车站"
-      :model-value="selected" :options="stations" :disabled="disabled" placeholder="输入站名或编号，例如：示例站"
+      :model-value="selected" :options="stations" :disabled="disabled" placeholder="请输入车站名"
       empty-text="未查询到车站，请核实站名及日期。" @search="choose('')" @update:model-value="choose" />
     <template v-if="station">
       <p v-if="!lines.length" role="status">当站当日无运营中线路，请核实车站及日期。</p>

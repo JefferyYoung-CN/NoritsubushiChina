@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { choose } from '../search-select';
 import { buildStatistics, COMPLETION_ALGORITHM_VERSION } from '../../../../packages/application/completion.mjs';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
-import { fixtureNetwork } from './fixtures';
+import { fact, fixtureNetwork } from './fixtures';
 import { failureMessage } from '../../src/integration/workspace';
 import type { Workspace, WorkspaceOperation, WorkspaceSnapshot, WorkspaceState } from '../../src/integration/workspace';
 import App from '../../src/App.vue';
@@ -22,6 +22,7 @@ const cfg = vi.hoisted(() => ({
   open: vi.fn(),
   calculate: vi.fn(),
   add: vi.fn(),
+  basic: [] as WorkspaceSnapshot['facts']['basic'],
   derived: null as unknown,
   calculation: null as {
     status: 'pending' | 'running' | 'ready' | 'failed';
@@ -47,7 +48,7 @@ vi.mock('../../src/integration/workspace', async importOriginal => {
       let opened = false;
       const snapshot = (): WorkspaceSnapshot => ({
         revision: 0,
-        facts: { basic: [], advanced: [] },
+        facts: { basic: cfg.basic, advanced: [] },
         derived: cfg.derived as WorkspaceSnapshot['derived'],
         calculation: cfg.calculation,
       });
@@ -131,6 +132,7 @@ const derivedFixture = (network: TransitNetwork) => ({
 beforeEach(() => {
   vi.setSystemTime(new Date(2026, 9, 30, 12, 0, 0));
   vi.clearAllMocks();
+  cfg.basic = [];
   cfg.derived = null;
   cfg.calculation = null;
   cfg.addFailure = false;
@@ -154,6 +156,7 @@ describe('保存失败：显示存储错误并提供重试保存', () => {
   test('失败后出现「重试保存」，点击会用同一份载荷重新提交，而不是重算统计', async () => {
     cfg.addFailure = true;
     const wrapper = render(); await flushPromises();
+    expect(cfg.calculate).toHaveBeenCalledOnce();
     await enterTrip(wrapper);
     await wrapper.get('#record-note').setValue('保留的备注');
     await wrapper.get('form.form').trigger('submit'); await flushPromises();
@@ -163,7 +166,8 @@ describe('保存失败：显示存储错误并提供重试保存', () => {
     expect(banner.text()).not.toContain('统计结果未更新');
     expect(buttonLabels(wrapper)).toContain('重试保存');
     expect(buttonLabels(wrapper)).not.toContain('重新打开工作区');
-    expect(cfg.calculate).not.toHaveBeenCalled();
+    // 只有空工作区初始化时的那次计算，保存失败没有触发重算。
+    expect(cfg.calculate).toHaveBeenCalledOnce();
     const firstSave = cfg.add.mock.calls[0];
 
     cfg.addFailure = false;
@@ -232,7 +236,8 @@ describe('自动重算：触发一次、同一输入不重复、失败不无限�
     expect(wrapper.get('.calc-bar button').text()).toBe('重新计算');
   });
 
-  test('没有已发布结果时不自动重算，待重算状态仍保留显式「重新计算」', async () => {
+  test('已有记录但没有已发布结果时不自动重算，保留显式「重新计算」', async () => {
+    cfg.basic = [fact()];
     cfg.calculation = { status: 'pending', generation: 0, context: null, error: null };
     cfg.derived = null;
     const wrapper = render(); await flushPromises();

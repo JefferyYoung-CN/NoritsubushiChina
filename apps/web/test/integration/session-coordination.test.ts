@@ -4,7 +4,7 @@ import type { VueWrapper } from '@vue/test-utils';
 import { choose } from '../search-select';
 import { buildStatistics, COMPLETION_ALGORITHM_VERSION } from '../../../../packages/application/completion.mjs';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
-import { fixtureNetwork } from './fixtures';
+import { fact, fixtureNetwork } from './fixtures';
 import type { Workspace, WorkspaceOperation, WorkspaceSnapshot, WorkspaceState } from '../../src/integration/workspace';
 import App from '../../src/App.vue';
 
@@ -22,6 +22,7 @@ const cfg = vi.hoisted(() => ({
   calculate: vi.fn(),
   add: vi.fn(),
   derived: null as unknown,
+  facts: { basic: [], advanced: [] } as WorkspaceSnapshot['facts'],
   calculation: null as {
     status: 'pending' | 'running' | 'ready' | 'failed';
     generation: number;
@@ -47,7 +48,7 @@ vi.mock('../../src/integration/workspace', async importOriginal => {
       let opened = false;
       const snapshot = (): WorkspaceSnapshot => ({
         revision: 0,
-        facts: { basic: [], advanced: [] },
+        facts: cfg.facts,
         derived: cfg.derived as WorkspaceSnapshot['derived'],
         calculation: cfg.calculation,
       });
@@ -153,8 +154,10 @@ beforeEach(() => {
   cfg.calculate.mockReset();
   cfg.openGate = null;
   cfg.addFailure = false;
-  cfg.calculation = { status: 'pending', generation: 0, context: null, error: null };
   const network = fixtureNetwork();
+  cfg.facts = { basic: [], advanced: [] };
+  cfg.calculation = { status: 'ready', generation: 1,
+    context: { onDate: '2026-10-30', snapshotId: network.snapshotId, algorithmVersion: COMPLETION_ALGORITHM_VERSION }, error: null };
   cfg.derived = derivedFixture(network);
   cfg.select.mockReturnValue({ snapshotId: network.snapshotId });
   cfg.load.mockResolvedValue({ kind: 'ready', data: {
@@ -166,6 +169,32 @@ beforeEach(() => {
 afterEach(() => {
   for (const wrapper of wrappers.splice(0)) wrapper.unmount();
   vi.useRealTimers();
+});
+
+test.each([
+  [null, null, false, 1], ['pending', null, false, 1], ['pending', null, true, 1],
+  ['pending', 'basic', false, 0], ['pending', 'advanced', false, 0],
+  ['failed', null, false, 0], ['running', null, false, 0],
+] as const)('首次补算边界：状态 %s、记录层 %s、失败 %s，只尝试 %s 次', async (state, layer, fails, attempts) => {
+  cfg.calculation = state === null ? null : { status: state, generation: 0, context: null, error: null };
+  cfg.facts = { basic: layer === 'basic' ? [fact()] : [], advanced: layer === 'advanced' ? [fact()] : [] };
+  cfg.derived = null;
+  if (fails) cfg.calculate.mockRejectedValueOnce(new Error('统计写入失败'));
+  else cfg.calculate.mockImplementationOnce((network: TransitNetwork) => { cfg.derived = derivedFixture(network); });
+  const wrapper = render();
+  await flushPromises();
+  expect(cfg.calculate).toHaveBeenCalledTimes(attempts);
+  await wrapper.get('#tab-stats').trigger('click');
+  await flushPromises();
+  if (attempts && !fails) {
+    expect(wrapper.getComponent({ name: 'StatsPanel' }).props('calculation')).toMatchObject({ kind: 'ready' });
+    expect(wrapper.get('.total__value').text()).toBe('0.00 公里 / 3.00 公里');
+    expect(wrapper.get('#panel-stats table .metric-text').text()).toContain('0.00 公里 /');
+    expect(wrapper.find('#stats-calc, .stats .empty').exists()).toBe(false);
+  }
+  await wrapper.get('#tab-advanced').trigger('click');
+  await flushPromises();
+  expect(cfg.calculate).toHaveBeenCalledTimes(attempts);
 });
 
 describe('重算不重叠：两个日期的计算交错完成', () => {
@@ -388,6 +417,11 @@ describe('保存失败后的重试入口', () => {
     expect(cfg.add.mock.calls[1]).toEqual(firstSave);
     expect(buttonLabels(wrapper)).not.toContain('重试保存');
     expect(wrapper.find('.app-error').exists()).toBe(false);
+    expect(wrapper.getComponent({ name: 'RecordRouteSelector' }).props('modelValue'))
+      .toEqual({ physicalLineId: 'L1', fromStationId: '', toStationId: '' });
+    expect(wrapper.find('#record-note, .save-preview').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('已选择到达站，可填写备注并保存');
+    expect(wrapper.get('.feedback').text()).toContain('补录已保存');
   });
 
   test('存储确实没打开时才重新 open，失败横幅与「重试保存」不因切页被冲掉', async () => {

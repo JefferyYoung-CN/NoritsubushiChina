@@ -34,7 +34,7 @@ describe('先选择查找方式再展示操作', () => {
     await wrapper.get('#station-finder-query').setValue('站D');
     await choose(wrapper, 'station-finder-query', 'D');
     const station = wrapper.get('.station-finder');
-    expect(station.get('#station-finder-query').attributes('placeholder')).toBe('输入站名或编号，例如：示例站');
+    expect(station.get('#station-finder-query').attributes('placeholder')).toBe('请输入车站名');
     expect(station.get('#station-finder-line').attributes('placeholder')).toBe('请输入线路名');
     expect(await optionValues(wrapper, 'station-finder-line')).toEqual(['L1']);
     expect(station.text()).not.toContain('作为出发站');
@@ -65,17 +65,19 @@ describe('先选择查找方式再展示操作', () => {
     expect(wrapper.emitted('line')?.at(-1)).toEqual(['L1']);
   });
 
-  test('同名站按城市消歧，站码留在副说明里；仅搜索当日办客名称；空结果可修改关键词', async () => {
+  test('同名站按城市消歧，副说明不显示内部站码；仅搜索当日办客名称；空结果可修改关键词', async () => {
     const base = lookupNetwork();
-    const network = { ...base, names: base.names.map(name => ['A', 'C'].includes(name.stationId) ? { ...name, name: '同名站' } : name) };
+    const network = { ...base, stations: base.stations.map(row => ({ ...row, code: `STN-${row.id}` })),
+      names: base.names.map(name => ['A', 'C'].includes(name.stationId) ? { ...name, name: '同名站' } : name) };
     const wrapper = render(network); await mode(wrapper, 1);
     await wrapper.get('#station-finder-query').setValue('同名站');
     const options = wrapper.findAll('#station-finder-query-listbox [role=option]');
     expect(options.map(option => ({ label: option.get('span').text(), detail: option.get('small').text() })))
       .toEqual(expect.arrayContaining([
-        { label: '同名站（示例市）', detail: '示例市 · A' },
-        { label: '同名站（另一市）', detail: '另一市 · C' },
+        { label: '同名站（示例市）', detail: '示例市' },
+        { label: '同名站（另一市）', detail: '另一市' },
       ]));
+    expect(options.every(option => !option.text().includes('STN-'))).toBe(true);
     await wrapper.get('#station-finder-query').setValue('站A');
     expect(wrapper.get('#station-finder-query-status').text()).toBe('未查询到车站，请核实站名及日期。');
     await wrapper.setProps({ network: { ...network, passengerPeriods: network.passengerPeriods.filter(period => period.stationId !== 'C') } });

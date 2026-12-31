@@ -65,6 +65,7 @@ const pathNames = computed(() => {
 const destinations = computed(() => physicalDestinations(props.network, props.onDate, props.modelValue.physicalLineId, props.modelValue.fromStationId));
 const locked = computed(() => props.disabled || !props.available);
 const UNREACHABLE_MESSAGE = '无法录入此行程，可能需要分两次录入。';
+const DESTINATION_SELECTED = '已选择到达站，可填写备注并保存。';
 const diagramFeedback = ref<{ positionKey: string; text: string } | null>(null);
 // 环线不标「到不了」；非环线只把「不在 physicalDestinations 里」的办客站标灰。
 const unreachableKeys = computed(() => {
@@ -76,8 +77,7 @@ const unreachableKeys = computed(() => {
 
 /**
  * 手动下拉的主文本直接用站序派生的 display_label（日期有效、最小充分消歧）：
- * 与图上、无障碍名同源，因此三处同名。副说明固定为「城市 · 站码」，只用于补充检索，
- * 保证按站名、城市、站码都仍能搜到。
+ * 与图上、无障碍名同源，因此三处同名。副说明只显示城市名，支持按站名、城市检索。
  */
 const manualOrigins = computed(() => stations.value.map(row => ({ id: row.id, label: row.label, description: row.description })));
 const manualDestinations = computed(() => destinations.value.map(row => ({ id: row.id, label: row.label, description: row.description })));
@@ -136,7 +136,7 @@ function destination(stationId: string): void {
   }
   diagramFeedback.value = null;
   emit('update:modelValue', { ...props.modelValue, toStationId: stationId });
-  notice.value = stationId ? '已选择到达站，可填写备注并保存。' : '请重新选择到达站。';
+  notice.value = stationId ? DESTINATION_SELECTED : '请重新选择到达站。';
 }
 /**
  * 图上点选与下拉共用同一份 modelValue：先设出发，再设到达；点已选出发清两端，
@@ -164,6 +164,7 @@ function selectStation(positionKey: string): void {
  * 清空到达站不触发任何收起或焦点移动。
  */
 watch(() => props.modelValue.toStationId, async (to, previous) => {
+  if (!to && notice.value === DESTINATION_SELECTED) notice.value = '';
   if (!to || to === previous || locked.value) return;
   if (!destinations.value.some(row => row.id === to)) return;
   const wasOpen = manualOpen.value;
@@ -214,11 +215,11 @@ watch(() => [props.modelValue.physicalLineId, props.modelValue.fromStationId,
         aria-controls="manual-stations" :disabled="locked" @click="toggleManual">手动选站</button>
       <div v-if="manualOpen" id="manual-stations" class="manual__body">
         <SearchSelect id="record-origin" label="出发站" :model-value="modelValue.fromStationId" :options="manualOrigins"
-          :disabled="locked" placeholder="输入站名、城市或站码选择出发站"
+          :disabled="locked" placeholder="输入站名或城市选择出发站"
           @search="origin('')" @update:model-value="origin" />
         <SearchSelect id="record-destination" label="到达站"
           :model-value="modelValue.toStationId" :options="manualDestinations" :disabled="locked || !modelValue.fromStationId"
-          describedby="destination-help" placeholder="输入站名、城市或站码选择到达站"
+          describedby="destination-help" placeholder="输入站名或城市选择到达站"
           @search="destination('')" @update:model-value="destination" />
         <p id="destination-help" class="note" role="status">{{ !modelValue.fromStationId ? '请先选择出发站。'
           : !destinations.length ? '没有可保存的到达站；可能没有与出发站同属同一趟车的办客站，或停运、多条可能径路，请核对日期或选择其他线路。'

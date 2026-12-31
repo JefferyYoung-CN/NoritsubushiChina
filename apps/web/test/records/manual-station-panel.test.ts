@@ -65,31 +65,38 @@ describe('手动选站面板、回显行与焦点归位', () => {
     expect(wrapper.get('#record-destination').attributes('disabled')).toBeUndefined();
   });
 
-  test('出发与到达两个下拉都能分别按站名、城市、站码命中本线当日办客站', async () => {
+  test('出发与到达候选按站名、城市检索，只显示站名与城市，不显示内部站码', async () => {
     const base = lookupNetwork();
-    const network = { ...base, stations: base.stations.map(row => ({ ...row, code: `CODE-${row.id}` })) };
+    const network = { ...base, stations: base.stations.map(row => ({ ...row, code: `STN-${row.id}` })) };
     const wrapper = mountSelector({ network });
     await openManual(wrapper);
     await wrapper.get('#record-origin').setValue('站A');
     expect(await optionValues(wrapper, 'record-origin')).toEqual(['A']);
     await wrapper.get('#record-origin').setValue('示例市');
     expect(await optionValues(wrapper, 'record-origin')).toEqual(['A', 'B', 'D']);
-    await wrapper.get('#record-origin').setValue('CODE-B');
-    expect(await optionValues(wrapper, 'record-origin')).toEqual(['B']);
-    // 主文本是日期有效的 display_label（快照里站名唯一，故不再补限定词），
-    // 「城市 · 站码」作为副说明仍参与检索与显示。
-    await wrapper.get('#record-origin').trigger('focus');
+    // 主文本是日期有效的 display_label，副说明只显示城市名。
+    await wrapper.get('#record-origin').setValue('示例市');
+    const origins = wrapper.findAll('#record-origin-listbox [role="option"]');
+    expect(origins).toHaveLength(3);
+    expect(origins.every(option => !option.text().includes('STN-'))).toBe(true);
     const option = wrapper.get('#record-origin-listbox [role="option"][data-value="B"]');
     expect(option.get('span').text()).toBe('站B');
-    expect(option.get('small').text()).toBe('示例市 · CODE-B');
+    expect(option.get('small').text()).toBe('示例市');
+    await wrapper.get('#record-origin').setValue('STN-B');
+    expect(await optionValues(wrapper, 'record-origin')).toEqual([]);
 
     await choose(wrapper, 'record-origin', 'A');
     await wrapper.get('#record-destination').setValue('站D');
     expect(await optionValues(wrapper, 'record-destination')).toEqual(['D']);
     await wrapper.get('#record-destination').setValue('示例市');
     expect(await optionValues(wrapper, 'record-destination')).toEqual(['B', 'D']);
-    await wrapper.get('#record-destination').setValue('CODE-D');
-    expect(await optionValues(wrapper, 'record-destination')).toEqual(['D']);
+    await wrapper.get('#record-destination').setValue('示例市');
+    const destinations = wrapper.findAll('#record-destination-listbox [role="option"]');
+    expect(destinations).toHaveLength(2);
+    expect(destinations.every(option => !option.text().includes('STN-'))).toBe(true);
+    expect(destinations.map(option => option.get('small').text())).toEqual(['示例市', '示例市']);
+    await wrapper.get('#record-destination').setValue('STN-D');
+    expect(await optionValues(wrapper, 'record-destination')).toEqual([]);
   });
 
   test('回显行显示两端并可分别清除', async () => {

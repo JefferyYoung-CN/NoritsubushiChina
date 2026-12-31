@@ -2,7 +2,7 @@
  * `src/records/labels.ts` 的行为测试（「名称与用户界面」）。
  *
  * 覆盖在用的站名消歧实现：按规范化站名分组，逐级追加 city → operators → 线路集合的
- * 最小充分限定词，全部拆不开时回退 `station_code`；`onDate` 与快照静态站名两种口径；
+ * 最小充分限定词，全部拆不开时回退展示序号；`onDate` 与快照静态站名两种口径；
  * 以及站/区间搜索的命中字段、标签与明细。
  *
  * 网络尽量复用现有夹具：不涉及同名冲突与搜索排序的用例用 integration/fixtures 的
@@ -107,31 +107,31 @@ describe('逐级追加限定词（最小充分组合）', () => {
     expect(labels.get('s3')!.label).toBe('换乘');
   });
 
-  test('城市、运营方、线路集合全同而编号不同时，用 station_code 作最后回退', () => {
+  test('城市、运营方、线路集合全同时，用展示序号回退，不显示内部站码', () => {
     const network = makeNetwork({
       cities: [{ id: 'c1', name: '示例城' }],
       operators: [{ id: 'o1', cityId: 'c1', name: '示例地铁' }],
-      stations: [station('s1', '中央', 'c1', '101'), station('s2', '中央', 'c1', '201'), station('s3', '换乘')],
+      stations: [station('s1', '中央', 'c1', 'STN-101'), station('s2', '中央', 'c1', 'STN-201'), station('s3', '换乘')],
       lines: [line('l1', '1号线')],
       sections: [makeSection('sec1', 'l1', 's1', 's3'), makeSection('sec2', 'l1', 's2', 's3')],
       services: [service('sv1', 'o1')],
       memberships: [membership('sv1', 'sec1'), membership('sv1', 'sec2')],
     });
     const labels = buildStationLabels(network);
-    expect(labels.get('s1')!.label).toBe('中央（101）');
-    expect(labels.get('s2')!.label).toBe('中央（201）');
+    expect(labels.get('s1')!.label).toBe('中央（同名站 1）');
+    expect(labels.get('s2')!.label).toBe('中央（同名站 2）');
+    expect([...labels.values()].every(row => !row.label.includes('STN-'))).toBe(true);
     expect(labels.get('s1')!.disambiguated).toBe(true);
     expect(labels.get('s2')!.disambiguated).toBe(true);
   });
 
-  test('上下文缺失的站跳过该字段而不追加空限定词，仍按编号回退', () => {
+  test('上下文缺失的站跳过该字段，按展示序号回退，不显示缺失名称的内部标识', () => {
     const network = makeNetwork({
-      cities: [{ id: 'c1', name: '示例城' }],
-      stations: [station('s1', '中央', 'c1', '101'), station('s2', '中央', 'c1', '201')],
+      stations: [station('s1', '中央', 'city-unknown-1', 'STN-101'), station('s2', '中央', 'city-unknown-2', 'STN-201')],
     });
     const labels = buildStationLabels(network);
-    expect(labels.get('s1')!.label).toBe('中央（101）');
-    expect(labels.get('s2')!.label).toBe('中央（201）');
+    expect(labels.get('s1')!.label).toBe('中央（同名站 1）');
+    expect(labels.get('s2')!.label).toBe('中央（同名站 2）');
   });
 
   test('剩余冲突才决定追加字段，已追加字段对该组所有标签一致生效', () => {

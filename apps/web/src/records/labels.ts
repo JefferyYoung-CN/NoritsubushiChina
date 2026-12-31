@@ -1,7 +1,7 @@
 /**
  * 站名消歧与站/区间搜索。
  *
- * 同名站按固定顺序逐级补足限定词：城市 → 运营方 → 服务线路集合 → station_code，
+ * 同名站按固定顺序逐级补足限定词：城市 → 运营方 → 服务线路集合 → 展示序号，
  * 取能让组内标签唯一的最短组合；没有重名时直接使用站名。搜索只读快照数据，
  * 不改变选中状态，不猜缺失坐标或历史名称。
  *
@@ -43,14 +43,13 @@ interface Features {
   readonly operators: string;
   /** service_line_set：经过该站的线路名集合。 */
   readonly lines: string;
-  readonly code: string;
 }
 
 function uniqueSorted(values: Iterable<string>): string[] {
   return [...new Set(values)].filter((value) => value.length > 0).sort((a, b) => a.localeCompare(b));
 }
 
-/** 站点特征：城市、运营方（经区间→服务成员反查）、经过的线路名、编号。 */
+/** 站点特征：城市、运营方（经区间→服务成员反查）、经过的线路名。 */
 function stationFeatures(network: TransitNetwork): Map<string, Features> {
   const cityNames = new Map(network.cities.map((city) => [city.id, city.name]));
   const operatorNames = new Map(network.operators.map((operator) => [operator.id, operator.name]));
@@ -68,12 +67,12 @@ function stationFeatures(network: TransitNetwork): Map<string, Features> {
   for (const membership of network.memberships) {
     const section = sectionById.get(membership.sectionId);
     if (!section) continue;
-    const lineName = lineNames.get(section.lineId) ?? section.lineId;
+    const lineName = lineNames.get(section.lineId) ?? '';
     touch(section.fromStationId).lines.add(lineName);
     touch(section.toStationId).lines.add(lineName);
     const service = network.services.find((row) => row.id === membership.serviceId);
     if (!service) continue;
-    const operatorName = operatorNames.get(service.operatorId) ?? service.operatorId;
+    const operatorName = operatorNames.get(service.operatorId) ?? '';
     touch(section.fromStationId).operators.add(operatorName);
     touch(section.toStationId).operators.add(operatorName);
   }
@@ -83,19 +82,18 @@ function stationFeatures(network: TransitNetwork): Map<string, Features> {
       return [
         station.id,
         {
-          city: cityNames.get(station.cityId) ?? station.cityId,
+          city: cityNames.get(station.cityId) ?? '',
           operators: uniqueSorted(row.operators).join('、'),
           lines: uniqueSorted(row.lines).join('、'),
-          code: station.code,
         },
       ];
     }),
   );
 }
 
-/** 按消歧顺序可追加的字段；`station_code` 只作最后安全回退，不在正常逐级里。 */
+/** 按消歧顺序可追加的字段；展示序号只作最后回退，不在正常逐级里。 */
 const ADDABLE_FIELDS = ['city', 'operators', 'lines'] as const;
-type LabelField = typeof ADDABLE_FIELDS[number] | 'code';
+type LabelField = typeof ADDABLE_FIELDS[number];
 
 /**
  * 规范化站名只用于分组：折叠前后/连续空白（含全角空格），不改变字形、括号与文字，
@@ -120,7 +118,7 @@ function displayName(network: TransitNetwork, station: { readonly id: string; re
  *
  * 消歧顺序：先按规范化站名分组；初始标签只有站名，只要组内还有冲突，就按
  * 城市 → 运营方 → 服务线路集合（经过的线路名）的顺序，**只追加当时能拆开剩余冲突的字段**，
- * 全部能区分后立即停止；全部字段仍拆不开时用 station_code 做最后安全回退。字段值缺失时
+ * 全部能区分后立即停止；全部字段仍拆不开时用展示序号回退，避免暴露内部站码。字段值缺失时
  * 跳过该字段（ADR 要求导入校验报告这类数据问题，本层不猜测缺失值）。
  *
  * ADR 的 `mode` 层未实现：当前线网快照没有车站或线路的制式字段；operator.category 是
@@ -159,7 +157,7 @@ export function buildStationLabels(network: TransitNetwork, onDate?: string): Ma
     }
     const applied: LabelField[] = [];
     const valueOf = (station: TransitNetwork['stations'][number], field: LabelField): string =>
-      field === 'code' ? station.code : features.get(station.id)?.[field] ?? '';
+      features.get(station.id)?.[field] ?? '';
     /** 按已追加字段把组内切成仍冲突的桶；桶大小 >1 就是还没拆开的冲突。 */
     const conflicts = (): TransitNetwork['stations'][number][][] => {
       const buckets = new Map<string, TransitNetwork['stations'][number][]>();
@@ -180,11 +178,12 @@ export function buildStationLabels(network: TransitNetwork, onDate?: string): Ma
       if (!next) break;
       applied.push(next);
     }
-    // 全部候选字段仍无法区分：ADR 允许的最后安全回退是管理编号；编号也相同的异常数据
-    // 无法在这一层纠正，留给导入校验报告。
-    if (conflicts().length > 0 && !applied.includes('code')) applied.push('code');
-    for (const station of rows) {
-      const suffix = applied.map((field) => valueOf(station, field)).filter((value) => value.length > 0).join('｜');
+    // 序号仅在当前同名组内展示，不替代事实身份，也不写入记录。
+    const needsOrdinal = conflicts().length > 0;
+    for (const [index, station] of rows.entries()) {
+      const parts = applied.map((field) => valueOf(station, field)).filter((value) => value.length > 0);
+      if (needsOrdinal) parts.push(`同名站 ${index + 1}`);
+      const suffix = parts.join('｜');
       labels.set(station.id, {
         id: station.id,
         name,

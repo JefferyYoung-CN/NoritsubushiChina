@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { serviceCandidates } from '../../src/integration/trip';
+import { serviceCandidates, stationDescription, stationOptions } from '../../src/integration/trip';
+import { physicalDestinations, physicalStops } from '../../src/records/physical-route';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 import { fixtureNetwork, ON_DATE } from './fixtures';
 
@@ -41,5 +42,32 @@ describe('当日的进阶候选线路', () => {
     const labels = rows.map(row => row.label);
     expect(labels).toEqual([...labels].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN')));
     expect(rows.map(row => row.serviceLineId).sort()).toEqual(['S1', 'S2']);
+  });
+});
+
+describe('车站候选的公开文字', () => {
+  test('出发、到达和按车站查找的标签与副说明只使用站名和城市名', () => {
+    const base = fixtureNetwork();
+    const network = { ...base, stations: base.stations.map(row => ({ ...row, code: `STN-${row.id}` })) };
+    const candidates = [
+      physicalStops(network, ON_DATE, 'L1'),
+      physicalDestinations(network, ON_DATE, 'L1', 'A'),
+      stationOptions(network, ON_DATE),
+    ];
+    expect(candidates.map(rows => rows.length)).toEqual([4, 2, 4]);
+    for (const rows of candidates) {
+      for (const row of rows) {
+        expect(row.label).toMatch(/^站[A-D]$/);
+        expect(row.description).toBe('示例市');
+        expect(`${row.label} ${row.description}`).not.toContain('STN-');
+      }
+    }
+  });
+
+  test('缺少城市名称或未知车站时副说明留空，不回退到城市或车站标识', () => {
+    const network = networkWith({ cities: [] });
+    expect(stationDescription(network, 'A')).toBe('');
+    expect(stationDescription(network, 'STN-unknown')).toBe('');
+    expect(stationOptions(network, ON_DATE).every(row => row.description === '')).toBe(true);
   });
 });
