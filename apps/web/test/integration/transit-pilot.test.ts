@@ -73,6 +73,28 @@ test('directory accepts relative paths and independently versioned vehicles', as
   expect(request.mock.calls[0]![1]).toMatchObject({ credentials: 'omit', cache: 'no-store', redirect: 'error' });
 });
 
+test('catalogue validates mapping provenance but returns only frozen business fields', async () => {
+  const row = { ...mapping, source: 'demo', sha256, throughReview: { source: 'demo review', sha256: digest } };
+  request.mockResolvedValueOnce(json({ ...catalog(), reviewedMapping: { [snapshotId]: row } }));
+  const result = (await loadPilotCatalog(signal())).reviewedMapping?.[snapshotId];
+  expect(result).toStrictEqual(mapping);
+  expect(Object.isFrozen(result)).toBe(true);
+});
+
+test('catalogue rejects invalid mapping provenance and unknown fields', async () => {
+  for (const patch of [
+    { source: '' }, { source: ' ' }, { source: 42 }, { source: 'x'.repeat(501) },
+    { sha256: 'a'.repeat(63) }, { sha256: 'A'.repeat(64) }, { sha256: 'g'.repeat(64) }, { sha256: null },
+    { throughReview: null }, { throughReview: { source: 'demo' } }, { throughReview: { sha256 } },
+    { throughReview: { source: 'demo', sha256, unexpected: true } },
+    { throughReview: { source: ' ', sha256 } }, { throughReview: { source: 'demo', sha256: 'A'.repeat(64) } },
+    { unexpected: true },
+  ]) {
+    request.mockResolvedValueOnce(json({ ...catalog(), reviewedMapping: { [snapshotId]: { ...mapping, ...patch } } }));
+    await expect(loadPilotCatalog(signal()), JSON.stringify(patch)).rejects.toMatchObject({ code: 'E_FORMAT' });
+  }
+});
+
 test('invalid assets, windows and mapping cannot use legacy fallbacks', async () => {
   vi.stubEnv('VITE_TRANSIT_WINDOWS', JSON.stringify([window]));
   for (const patch of [
