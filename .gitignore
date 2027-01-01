@@ -2,6 +2,7 @@ node_modules/
 apps/web/dist/
 apps/web/.generated/
 apps/web/public/application-input/
+deploy/cloudflare/site/
 
 # Local environment and editor files.
 .env

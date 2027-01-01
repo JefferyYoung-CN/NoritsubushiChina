@@ -1,0 +1,13 @@
+{
+  "name": "noritsubushi-dev",
+  "main": "./transit-worker.mjs",
+  "compatibility_date": "2026-10-29",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": { "directory": "./site", "binding": "ASSETS", "run_worker_first": ["/internal/*"] },
+  "routes": [{ "pattern": "dev.railcover.org", "custom_domain": true }],
+  "vars": {
+    "ALLOWED_ORIGIN": "https://dev.railcover.org",
+    "UPSTREAM_ORIGIN": "https://dev-api.railcover.org"
+  }
+}

@@ -3,9 +3,20 @@ import { defineConfig } from 'vitest/config';
 import vue from '@vitejs/plugin-vue';
 
 const appFile = (name: string) => fileURLToPath(new URL(`../../packages/application/${name}`, import.meta.url));
+let indexable = false;
 
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [vue(), {
+    name: 'site-indexing',
+    configResolved(config) { indexable = config.env.VITE_INDEXABLE === 'true'; },
+    transformIndexHtml(html) {
+      return indexable ? html.replace('content="noindex, nofollow"', 'content="index, follow"') : html;
+    },
+    generateBundle() {
+      const rule = indexable ? 'Allow' : 'Disallow';
+      this.emitFile({ type: 'asset', fileName: 'robots.txt', source: `User-agent: *\n${rule}: /\n` });
+    },
+  }],
   resolve: {
     alias: {
       '@noritsubushi/application/coordinate-table': appFile('coordinate-table.mjs'),
