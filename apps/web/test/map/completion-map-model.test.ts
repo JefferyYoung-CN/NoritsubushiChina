@@ -6,9 +6,21 @@ import { sectionVisual } from '../../src/map/styles';
 import { makeNetwork, makeSection, makeStation } from './fixtures';
 
 const onDate = '2024-04-01';
+const categories = ['national', 'unclassified', 'intercity', 'urban'] as const;
+const period = { from: '2000-01-01', until: null };
 const network = makeNetwork({
   cities: [{ id: 'c1', name: '演示甲城' }, { id: 'c2', name: '演示乙城' }],
-  operators: [], services: [],
+  operators: categories.map(category => ({ id: `op-${category}`, name: category, cityId: null, category })),
+  services: categories.map(id => ({ id, name: id, operatorId: `op-${id}`, directions: [], ...period })),
+  memberships: [
+    { ...period, sectionId: 'a', serviceId: 'national', sequence: 1, until: onDate },
+    { ...period, sectionId: 'a', serviceId: 'urban', sequence: 1, from: onDate },
+    { ...period, sectionId: 'a', serviceId: 'intercity', sequence: 1 },
+    { ...period, sectionId: 'b', serviceId: 'intercity', sequence: 2, until: '2024-01-01' },
+    { ...period, sectionId: 'b', serviceId: 'national', sequence: 2, from: '2025-01-01' },
+    { ...period, sectionId: 'old', serviceId: 'unclassified', sequence: 1, until: '2023-01-01' },
+    { ...period, sectionId: 'closure', serviceId: 'national', sequence: 3, until: '2023-01-01' },
+  ],
   stations: Array.from({ length: 7 }, (_, i) => makeStation(`s${i}`, `演示站${i}`, `SECRET${i}`,
     10 + i / 100, 20 + i / 100, i > 3 ? 'c2' : 'c1')),
   lines: ['l1', 'l2'].map(id => ({ id, name: `演示线${id}`, color: '#123456', isLoop: false,
@@ -28,7 +40,7 @@ const basic = [{ sectionId: 'b', firstCompletedOn: '2024-02-01' }];
 const derived: CompletionResult = { advanced, basic, overall: [...advanced, ...basic],
   stations: [{ stationId: 's0', firstCompletedOn: '2024-01-01' }], pending: [], contributions: [],
   statistics: buildStatistics(network, ['a', 'b'], ['s0'], onDate) };
-const scope: CompletionMapScope = { layer: 'overall', cityId: 'all', lineId: 'all', includeRetired: false };
+const scope: CompletionMapScope = { layer: 'overall', cityId: 'all', mode: 'all', includeRetired: false };
 const build = (overrides: Partial<CompletionMapScope> = {}, completionReady = true) =>
   buildCompletionMapData({ network, onDate, derived, completionReady, scope: { ...scope, ...overrides } });
 
@@ -60,10 +72,22 @@ describe('completion map model', () => {
     const scene = buildMapScene({ network, onDate, ...data, includeRetired: true, width: 640, height: 400 });
     expect(scene.available && scene.sections.filter(row => row.status === 'retired')).toHaveLength(2);
   });
-  it('builds city options before selection and links line options to either endpoint city', () => {
-    const data = build({ includeRetired: true, cityId: 'c2', lineId: 'l2' });
+  it('prefers current memberships and counts a shared section once in each matching mode', () => {
+    const urban = build({ mode: 'urban' });
+    expect(urban.modeOptions).toEqual([{ id: 'urban', name: '城轨' }, { id: 'intercity', name: '城际' }]);
+    expect(urban.sections.map(row => row.id)).toEqual(['a']);
+    expect(urban.summary).toMatchObject({ totalLengthMetres: 1000, completedLengthMetres: 1000, totalStations: 2 });
+    const intercity = build({ mode: 'intercity' });
+    expect(intercity.sections.map(row => row.id)).toEqual(['a', 'b']);
+    expect(intercity.summary).toMatchObject({ totalLengthMetres: 3000, completedLengthMetres: 3000, totalStations: 3 });
+  });
+  it('includes historical modes of retired sections in fixed order within the endpoint city scope', () => {
+    const other = build({ includeRetired: true, mode: 'unclassified' });
+    expect(other.modeOptions.map(row => row.name)).toEqual(['城轨', '城际', '国铁', '其他']);
+    expect(other.sections.map(row => row.id)).toEqual(['old']);
+    const data = build({ includeRetired: true, cityId: 'c2', mode: 'national' });
     expect(data.cityOptions.map(row => row.id)).toEqual(['c1', 'c2']);
-    expect(data.lineOptions.map(row => row.id)).toEqual(['l2']);
+    expect(data.modeOptions).toEqual([{ id: 'national', name: '国铁' }]);
     expect(data.sections.map(row => row.id)).toEqual(['closure']);
     expect(data.stations.map(row => row.id)).toEqual(['s3', 's4']);
   });
@@ -89,7 +113,7 @@ describe('completion map model', () => {
         ['a', [[1, 2], [30, 40]]], ['b', [[NaN, 0], [1, 2]]],
       ]) });
     expect(data.summary).toMatchObject({ totalSections: 2, totalLengthMetres: 3000, trackSectionCount: 1 });
-    const empty = build({ lineId: 'missing' });
+    const empty = build({ mode: 'national' });
     expect(empty.summary.mileagePercent).toBeNull();
     expect(empty.stations).toEqual([]);
   });

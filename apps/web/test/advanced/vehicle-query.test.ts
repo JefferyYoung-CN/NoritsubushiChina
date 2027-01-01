@@ -53,7 +53,7 @@ test('查车无需登录或许可操作，挂载即回显旧引用并保留手�
   expect(direct.items).toEqual([choice]);
 });
 
-test('直接输入出候选，点选匹配后保留独立手填内容和已有身份', async () => {
+test('主动点选远程候选后回填车辆信息并更新关联', async () => {
   request.mockImplementation((url: string) => Promise.resolve(response(url.endsWith('resolve')
     ? { version, item: choice } : { version, items: [choice], truncated: false })));
   const wrapper = fields();
@@ -67,7 +67,7 @@ test('直接输入出候选，点选匹配后保留独立手填内容和已有�
   await wrapper.get('[role="option"]').trigger('mousedown');
   await wrapper.get('[role="option"]').trigger('click');
   expect(wrapper.emitted('update:vehicleRef')?.at(-1)).toEqual([choice.ref]);
-  expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([{ model: '', number: '手填原值', formation: '' }]);
+  expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([{ model: '示例车型', number: 'EX001', formation: '001+002' }]);
 });
 
 test('卸载取消在途查询与解析，迟到结果不再回写引用', async () => {

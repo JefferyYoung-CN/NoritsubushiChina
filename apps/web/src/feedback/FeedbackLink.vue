@@ -12,14 +12,12 @@ import { feedbackRepoUrl } from './config';
 import { buildFeedbackBody, buildFeedbackTitle, buildIssueUrl, diagnosticRows } from './issue';
 
 const props = defineProps<{
-  readonly snapshotId: string | null;
   readonly page: string;
   readonly errorCode: string | null;
 }>();
 
 const diagnostics = computed(() => ({
   version: APP_VERSION,
-  snapshotId: props.snapshotId,
   page: props.page,
   errorCode: props.errorCode,
 }));

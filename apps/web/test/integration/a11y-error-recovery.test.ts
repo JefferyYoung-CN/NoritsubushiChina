@@ -218,7 +218,7 @@ describe('自动重算：触发一次、同一输入不重复、失败不无限�
     expect(cfg.calculate).toHaveBeenCalledOnce();
     expect(wrapper.getComponent({ name: 'StatsPanel' }).props('calculation')).toMatchObject({ kind: 'ready', resultOnDate: '2026-10-30' });
     expect(wrapper.find('#stats-calc').exists()).toBe(false);
-    expect(wrapper.get('.calc-bar button').text()).toBe('重新计算');
+    expect(buttonLabels(wrapper)).not.toContain('重新计算');
   });
 
   test('打开后旧结果自动补算一次，之后同一输入不再触发', async () => {
@@ -233,7 +233,7 @@ describe('自动重算：触发一次、同一输入不重复、失败不无限�
     expect(cfg.calculate).toHaveBeenCalledOnce();
     expect(wrapper.getComponent({ name: 'StatsPanel' }).props('calculation')).toMatchObject({ kind: 'ready', resultOnDate: '2026-10-30' });
     expect(wrapper.find('#stats-calc').exists()).toBe(false);
-    expect(wrapper.get('.calc-bar button').text()).toBe('重新计算');
+    expect(buttonLabels(wrapper)).not.toContain('重新计算');
   });
 
   test('已有记录但没有已发布结果时不自动重算，保留显式「重新计算」', async () => {
@@ -279,6 +279,6 @@ describe('自动重算：触发一次、同一输入不重复、失败不无限�
     release(); await flushPromises();
     expect(wrapper.getComponent({ name: 'StatsPanel' }).props('calculation')).toMatchObject({ kind: 'ready', resultOnDate: '2026-10-30' });
     expect(wrapper.find('#stats-calc').exists()).toBe(false);
-    expect(wrapper.get('.calc-bar button').text()).toBe('重新计算');
+    expect(buttonLabels(wrapper)).not.toContain('重新计算');
   });
 });

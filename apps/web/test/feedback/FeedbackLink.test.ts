@@ -7,7 +7,6 @@ const wrappers: ReturnType<typeof mount>[] = [];
 const mounted = (props: Partial<InstanceType<typeof FeedbackLink>['$props']> = {}) => {
   const wrapper = mount(FeedbackLink, {
     props: {
-      snapshotId: 'simulated-demo-0001',
       page: '乘车记录',
       errorCode: 'E_STORAGE',
       ...props,
@@ -38,12 +37,13 @@ describe('页脚反馈入口', () => {
     expect(wrapper.get('details').attributes('open')).toBeUndefined();
   });
 
-  test('展开后先列出将带入的四项信息，并说明反馈会公开', () => {
+  test('展开后先列出将带入的三项信息，并说明反馈会公开', () => {
     const wrapper = mounted();
     const text = wrapper.text();
-    for (const label of ['应用版本', '数据快照', '页面或操作', '错误码']) expect(text).toContain(label);
+    for (const label of ['应用版本', '页面或操作', '错误码']) expect(text).toContain(label);
+    expect(text).not.toContain('数据快照');
+    expect(text).not.toContain('snapshotId');
     expect(text).toContain(APP_VERSION);
-    expect(text).toContain('simulated-demo-0001');
     expect(text).toContain('E_STORAGE');
     expect(text).toContain('公开显示');
   });
@@ -58,11 +58,12 @@ describe('页脚反馈入口', () => {
     expect(link.attributes('rel')).toContain('noreferrer');
   });
 
-  test('缺快照与错误码时仍可提交，字段写「无」', () => {
-    const wrapper = mounted({ snapshotId: null, errorCode: null });
+  test('错误码缺失时仍可提交，字段写「无」且正文不含数据快照', () => {
+    const wrapper = mounted({ errorCode: null });
     const body = new URL(wrapper.get('a').attributes('href') as string).searchParams.get('body');
     expect(body).toBeTruthy();
-    expect(body).toContain('### 数据快照\n无');
+    expect(body).not.toContain('数据快照');
+    expect(body).not.toContain('snapshotId');
     expect(body).toContain('### 错误码\n无');
   });
 

@@ -87,6 +87,11 @@ describe('重算状态表现', () => {
     expect(stale.kind).toBe('stale');
     expect(stale.showsOldResult).toBe(true);
     expect(canRecalculate(stale)).toBe(true);
+    expect(stale.message).toContain('2026-04-01');
+    expect(stale.message).toContain('旧结果');
+    expect(stale.message).toContain('请重算');
+    expect(stale.message).not.toContain(expected.snapshotId);
+    expect(stale.message).not.toContain('snapshotId');
     const pendingOld = describeCalculation(calc('pending'), {}, expected);
     expect(pendingOld.kind).toBe('stale');
     expect(pendingOld.message).toContain('旧');

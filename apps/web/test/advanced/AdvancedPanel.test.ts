@@ -198,13 +198,14 @@ describe('进阶逐步展开与保存后补录', () => {
     expect(wrapper.find('#adv-origin, #adv-note').exists()).toBe(false);
     expect(wrapper.find('.vehicle-fields').exists()).toBe(false);
     await wrapper.findAll('button').find(row => row.text() === '填写车辆与乘车信息')!.trigger('click');
-    const fieldsets = wrapper.findAll('.saved-prompt fieldset legend').map(node => node.text());
-    expect(fieldsets).toEqual([
-      '乘降信息（均可选）',
-      '车辆信息（均可选）',
-      '运行信息（均可选）',
-      '乘车席位（均可选）',
+    const groups = wrapper.findAll('.saved-prompt details.ride-group');
+    expect(groups.map(group => group.get('fieldset legend.sr-only').text())).toEqual(['乘降信息', '车辆信息', '运行信息', '乘车席位']);
+    expect(groups.map(group => group.get('summary').text())).toEqual([
+      '乘降信息 已填 0/5 项', '车辆信息 已填 0/3 项', '运行信息 已填 0/6 项', '乘车席位 已填 0/4 项',
     ]);
+    expect(groups.every(group => !group.element.hasAttribute('open'))).toBe(true);
+    await groups[1].get('summary').trigger('click');
+    expect(groups[1].element.hasAttribute('open')).toBe(true);
     const fields = wrapper.findAll('.vehicle-fields input');
     expect(fields).toHaveLength(3);
     const rideInputs = wrapper.findAll('.ride-details-fields input');

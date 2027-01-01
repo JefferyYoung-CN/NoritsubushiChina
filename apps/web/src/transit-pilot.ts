@@ -21,9 +21,22 @@ function failure(code: string, message: string) {
 }
 
 function readMapping(value: unknown) {
+  const hex64 = /^[a-f0-9]{64}$/;
   const table: Record<string, ReviewedMapping> = Object.create(null);
   for (const [key, entry] of Object.entries(object(value, 'reviewedMapping'))) {
-    const row = fields(entry, ['snapshots', 'stationSplits', 'throughServicePairs'], [], 'reviewedMapping');
+    const row = fields(entry, ['snapshots', 'stationSplits', 'throughServicePairs'],
+      ['source', 'sha256', 'throughReview'], 'reviewedMapping');
+    if (row.source !== undefined) text(row.source, 'reviewedMapping.source');
+    if (row.sha256 !== undefined) {
+      requireValue(typeof row.sha256 === 'string' && hex64.test(row.sha256),
+        'E_FORMAT', 'reviewedMapping.sha256', 'Expected a lowercase SHA-256 digest');
+    }
+    if (row.throughReview !== undefined) {
+      const review = fields(row.throughReview, ['source', 'sha256'], [], 'reviewedMapping.throughReview');
+      text(review.source, 'reviewedMapping.throughReview.source');
+      requireValue(typeof review.sha256 === 'string' && hex64.test(review.sha256),
+        'E_FORMAT', 'reviewedMapping.throughReview.sha256', 'Expected a lowercase SHA-256 digest');
+    }
     const snapshots = array(row.snapshots, 'snapshots', 1000).map(id => text(id, 'snapshotId'));
     const stationSplits = array(row.stationSplits, 'stationSplits', 1000).map(raw => {
       const split = fields(raw, ['retiredStationId', 'targetStationIds'], [], 'stationSplit');

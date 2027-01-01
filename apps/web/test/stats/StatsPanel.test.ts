@@ -30,7 +30,9 @@ describe('统计维度切换', () => {
   test('有显式 label 的搜索选择框可聚焦，切换展示分组和车站', async () => {
     const wrapper = mount(StatsPanel, { props: props(), attachTo: document.body });
     wrappers.push(wrapper);
-    const select = wrapper.get<HTMLInputElement>('#stats-dimension');
+    const controls = wrapper.get('.controls');
+    expect(controls.element.firstElementChild).toBe(controls.get('label[for="stats-date"]').element);
+    const select = controls.get<HTMLInputElement>('#stats-dimension');
     expect(wrapper.get('label[for="stats-dimension"]').text()).toBe('统计维度');
     expect(select.attributes('placeholder')).toBe('请选择统计维度');
     expect(wrapper.get('#stats-area').attributes('placeholder')).toBe('请输入城市名');
@@ -80,7 +82,7 @@ describe('统计维度切换', () => {
     await wrapper.setProps({ busy: false, calculation: state('failed') });
     expect(document.activeElement).toBe(wrapper.get('#stats-calc').element);
     await choose(wrapper, 'stats-dimension', 'operators');
-    expect(wrapper.get('#stats-calc').text()).toContain('E_CALCULATION');
+    expect(wrapper.get('.calc-bar #stats-calc').text()).toContain('E_CALCULATION');
     expect(wrapper.get('#stats-calc').text()).toContain('旧结果');
     expect(wrapper.get('.calc-bar button').text()).toBe('重试统计');
     await wrapper.get('.calc-bar button').trigger('click');
@@ -93,8 +95,11 @@ describe('统计维度切换', () => {
     await choose(wrapper, 'stats-dimension', 'operators');
     expect(wrapper.find('table').exists()).toBe(false);
     expect(wrapper.get('.empty').text()).toContain('当前口径没有可展示的统计');
-    expect(wrapper.get('#stats-calc').text()).toContain('等待重算');
+    expect(wrapper.get('.calc-bar #stats-calc').text()).toContain('等待重算');
+    expect(wrapper.get('.calc-bar button').text()).toBe('重新计算');
     await wrapper.setProps(props());
+    expect(wrapper.find('.calc-bar').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('重新计算');
     expect(wrapper.findAll('tbody tr:not(.subtotal)')).toHaveLength(2);
   });
 

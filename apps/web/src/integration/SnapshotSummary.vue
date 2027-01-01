@@ -24,7 +24,6 @@ defineProps<{
     </dl>
     <dl class="metadata">
       <div><dt>线网数据版本</dt><dd>{{ formatDataVersion(overview.sourceKind, overview.snapshotAsOf) }}</dd></div>
-      <div><dt>内部快照标识</dt><dd>{{ overview.snapshotId }}</dd></div>
       <div><dt>快照检查日</dt><dd>{{ overview.snapshotAsOf }}</dd></div>
       <div><dt>业务知识截止日</dt><dd>{{ overview.knowledgeThrough }}</dd></div>
       <div><dt>覆盖城市</dt><dd>{{ overview.cityNames || '暂无城市数据' }}</dd></div>

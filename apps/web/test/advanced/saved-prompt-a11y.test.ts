@@ -81,10 +81,17 @@ test('默认日期和币种不展开空组，已填组显示项数，空组报�
   const group = (id: string) => wrapper.get(`[data-ride-group="${id}"]`).element.closest('details')!;
   expect(wrapper.findAll('details')).toHaveLength(3);
   expect(wrapper.find('details[open]').exists()).toBe(false);
+  expect(wrapper.findAll('summary').map(node => node.text())).toEqual([
+    '乘降信息 已填 0/5 项', '运行信息 已填 0/6 项', '乘车席位 已填 0/4 项',
+  ]);
   await wrapper.setProps({ modelValue: { ...model, trainNumber: 'G1', destination: '示例南站' } });
   expect(group('operation').open).toBe(true);
-  expect(group('operation').querySelector('summary')?.textContent).toContain('已填 2 项');
+  expect(group('operation').querySelector('summary')?.textContent).toContain('已填 2/6 项');
   await wrapper.setProps({ errors: { boardingTime: '上车时间错误' } });
   expect(group('boarding').open).toBe(true);
   expect(group('seating').open).toBe(false);
+  await wrapper.setProps({ modelValue: { ...model, alightingDate: '2026-10-16',
+    seatClass: '一等', carNumber: '05', seatNumber: '12F', fareAmount: '0' } });
+  expect(group('boarding').querySelector('summary')?.textContent).toContain('已填 1/5 项');
+  expect(group('seating').querySelector('summary')?.textContent).toContain('已填 4/4 项');
 });

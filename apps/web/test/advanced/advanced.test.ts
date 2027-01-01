@@ -375,6 +375,11 @@ describe('删除后的重算状态', () => {
     expect(view.kind).toBe('stale');
     expect(view.retryable).toBe(true);
     expect(view.message).toContain('不一致');
+    expect(view.message).toContain('2024-06-09');
+    expect(view.message).toContain(expected.onDate);
+    expect(view.message).toContain('请重算');
+    expect(view.message).not.toContain(expected.snapshotId);
+    expect(view.message).not.toContain('snapshotId');
   });
 
   test('上下文一致为 ready，失败可重试，空状态无需重试', () => {

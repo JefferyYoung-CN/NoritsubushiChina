@@ -297,8 +297,9 @@ describe('重算不重叠：两个日期的计算交错完成', () => {
 
 describe('换快照：过期任务不写当前输入，新输入最终被补算', () => {
   test('旧快照计算未完成时重新校验数据到新快照，旧任务结束后由新任务收尾', async () => {
-    const first = fixtureNetwork();
-    const next = { ...first, snapshotId: 'snap-next', snapshotAsOf: '2024-02-01' };
+    const first = { ...fixtureNetwork(), stations: [], sections: [], services: [] };
+    const next = { ...fixtureNetwork(), snapshotId: 'snap-next', snapshotAsOf: '2024-02-01' };
+    cfg.load.mockResolvedValue({ kind: 'ready', data: { network: first, networks: new Map([[first.snapshotId, first]]), coverage } });
     // 打开时已有一份属于别的快照的结果：加载后自动补算，但先挂起。
     cfg.calculation = { status: 'ready', generation: 1, context: { onDate: '2024-01-01', snapshotId: 'stale' }, error: null };
     gateCalculations();
@@ -306,7 +307,6 @@ describe('换快照：过期任务不写当前输入，新输入最终被补算'
     await flushPromises();
     expect(cfg.calculate).toHaveBeenCalledTimes(1);
     expect((cfg.calculate.mock.calls[0]?.[0] as TransitNetwork).snapshotId).toBe(first.snapshotId);
-
     // 换数据源：新的已验证快照，新输入（snap-next + 当前日期）此刻只能排队。
     cfg.load.mockResolvedValue({ kind: 'ready', data: {
       network: next, networks: new Map([[next.snapshotId, next]]), coverage,

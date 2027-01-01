@@ -1,15 +1,22 @@
 import type { CompletionResult } from '../../../../packages/application/completion.mjs';
 import { sectionStatus } from '../../../../packages/application/date-view.mjs';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
+import { active } from '../../../../packages/application/validation.mjs';
 import { stationNameAt } from './scene';
 import { buildStationLabels } from './station-label';
 import { validLineColor } from './styles';
 import type { MapSectionInput, MapStationInput } from './types';
 
+type OperatorCategory = NonNullable<TransitNetwork['operators'][number]['category']>;
+const modes = [
+  Object.freeze({ id: 'urban', name: '城轨' }), Object.freeze({ id: 'intercity', name: '城际' }),
+  Object.freeze({ id: 'national', name: '国铁' }), Object.freeze({ id: 'unclassified', name: '其他' }),
+];
+
 export type CompletionMapLayer = 'overall' | 'advanced' | 'basic';
 export type CompletionMapScope = {
   readonly layer: CompletionMapLayer; readonly cityId: 'all' | string;
-  readonly lineId: 'all' | string; readonly includeRetired: boolean;
+  readonly mode: 'all' | OperatorCategory; readonly includeRetired: boolean;
 };
 export type MapCompletionSummary = {
   readonly ready: boolean; readonly totalSections: number; readonly completedSections: number;
@@ -29,6 +36,23 @@ function geometry(value: readonly (readonly [number, number])[] | undefined) {
     && Number.isFinite(point[0]) && Math.abs(point[0]) <= 180
     && Number.isFinite(point[1]) && Math.abs(point[1]) <= 90)) return null;
   return Object.freeze(value.map(point => Object.freeze([point[0], point[1]] as const)));
+}
+
+function indexSectionModes(network: TransitNetwork, onDate: string) {
+  const byOperator = new Map(network.operators.map(row => [row.id, row.category]));
+  const byService = new Map(network.services.map(row => [row.id, byOperator.get(row.operatorId)]));
+  const bySection = new Map<string, { current: Set<OperatorCategory>; history: Set<OperatorCategory> }>();
+  for (const member of network.memberships) {
+    const mode = byService.get(member.serviceId);
+    if (!mode || member.from > onDate) continue;
+    const entry = bySection.get(member.sectionId) ?? {
+      current: new Set<OperatorCategory>(), history: new Set<OperatorCategory>(),
+    };
+    entry.history.add(mode);
+    if (active(member, onDate)) entry.current.add(mode);
+    bySection.set(member.sectionId, entry);
+  }
+  return bySection;
 }
 
 export function buildCompletionMapData(input: CompletionMapInput) {
@@ -55,9 +79,17 @@ export function buildCompletionMapData(input: CompletionMapInput) {
   const cityOptions = Object.freeze([...new Set(eligible.flatMap(({ section }) => citiesOf(section)))].sort()
     .map(id => Object.freeze({ id, name: cityName(id) })));
   const inCity = eligible.filter(({ section }) => scope.cityId === 'all' || citiesOf(section).includes(scope.cityId));
-  const lineOptions = Object.freeze([...new Set(inCity.map(({ section }) => section.lineId))].sort()
-    .map(id => Object.freeze({ id, name: lineById.get(id)?.name ?? id })));
-  const visible = inCity.filter(({ section }) => scope.lineId === 'all' || section.lineId === scope.lineId);
+  const bySection = indexSectionModes(network, onDate);
+  const cityModes = new Set<OperatorCategory>();
+  const visible: typeof inCity = [];
+  for (const row of inCity) {
+    const entry = bySection.get(row.section.id);
+    // 废线或当日没有运营归属时，沿用截至地图日期的历史制式。
+    const categories = row.status !== 'retired' && entry?.current.size ? entry.current : entry?.history;
+    categories?.forEach(mode => cityModes.add(mode));
+    if (scope.mode === 'all' || categories?.has(scope.mode)) visible.push(row);
+  }
+  const modeOptions = Object.freeze(modes.filter(mode => cityModes.has(mode.id)));
   const stationIds = new Set(visible.flatMap(({ section }) => [section.fromStationId, section.toStationId]));
   const visibleStations = network.stations.filter(row => stationIds.has(row.id));
   const names = new Map(visibleStations.map(row => [row.id, stationNameAt(network, row.id, onDate) ?? row.name]));
@@ -90,5 +122,5 @@ export function buildCompletionMapData(input: CompletionMapInput) {
     trackSectionCount: sections.filter(row => row.coordinates !== null).length,
   });
   return Object.freeze({ stations: Object.freeze(stations), sections: Object.freeze(sections),
-    summary, cityOptions, lineOptions });
+    summary, cityOptions, modeOptions });
 }

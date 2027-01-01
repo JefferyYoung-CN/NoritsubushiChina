@@ -70,10 +70,10 @@ export function describeRecalculation(
       if (context && context.onDate === expected.onDate && context.snapshotId === expected.snapshotId) {
         return Object.freeze({ kind: 'ready', message: '统计结果与当前日期、快照一致。', retryable: false, ...base, showsOldResult: false });
       }
-      const chosen = context ? `${context.onDate} / 快照 ${context.snapshotId}` : '未知上下文';
+      const chosen = context ? context.onDate : '未知日期';
       return Object.freeze({
         kind: 'stale',
-        message: `上次重算对应 ${chosen}，与当前选择（${expected.onDate} / 快照 ${expected.snapshotId}）不一致；请重算。`,
+        message: `上次重算对应 ${chosen}，与当前选择（${expected.onDate}）或线网数据不一致；请重算。`,
         retryable: true,
         ...base,
       });

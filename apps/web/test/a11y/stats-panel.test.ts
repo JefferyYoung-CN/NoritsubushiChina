@@ -97,7 +97,7 @@ describe('统计基准日：名称只念一次、说明不逐段重念（走查�
     await wrapper.setProps({ calculation: state('ready') });
     expect(wrapper.find('#stats-calc').exists()).toBe(false);
     expect(wrapper.get('.date-field-group').attributes('aria-describedby')).toBeUndefined();
-    expect(wrapper.get('.calc-bar button').text()).toBe('重新计算');
+    expect(wrapper.find('.calc-bar').exists()).toBe(false);
   });
 
   test('无计算提示且不可重算时不显示状态栏，也不引用空说明', () => {
@@ -130,8 +130,9 @@ describe('统计基准日：名称只念一次、说明不逐段重念（走查�
     }
     const wrapper = mount(StatsPanel, { props: props(staleByContext('ready')), attachTo: document.body });
     wrappers.push(wrapper);
-    const region = wrapper.get('#stats-calc');
+    const region = wrapper.get('.calc-bar #stats-calc');
     expect(region.text()).toContain('旧结果');
+    expect(wrapper.get('.calc-bar button').text()).toBe('重新计算');
     expect(wrapper.get('.old').attributes('aria-hidden')).toBe('true');
   });
 

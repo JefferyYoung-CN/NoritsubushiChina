@@ -30,6 +30,6 @@ defineProps<{
         <template v-if="overview">· 线网数据 {{ formatDataVersion(overview.sourceKind, overview.snapshotAsOf) }}</template>
       </span>
     </div>
-    <FeedbackLink :snapshot-id="overview?.snapshotId ?? null" :page="pageTitle" :error-code="feedbackErrorCode" />
+    <FeedbackLink :page="pageTitle" :error-code="feedbackErrorCode" />
   </footer>
 </template>
