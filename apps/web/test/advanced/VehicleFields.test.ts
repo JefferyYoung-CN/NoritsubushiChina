@@ -51,8 +51,10 @@ beforeEach(() => {
 afterEach(() => wrappers.splice(0).forEach(w => w.unmount()));
 
 test.each([
-  ['model', '示例', modelRef], ['number', 'EX', carRef], ['formation', '001', trainRef],
-] as const)('%s 框输入即联想，主动选择保留手填值', async (key, query, expected) => {
+  ['model', '示例', modelRef, { ...details, model: '示例车型' }],
+  ['number', 'EX', carRef, { number: 'EX001', model: '示例车型', formation: '001+002' }],
+  ['formation', '001', trainRef, { ...details, model: '示例车型', formation: '001+002' }],
+] as const)('%s 框选择后只回填候选提供的字段，仍可手改', async (key, query, expected, filled) => {
   const wrapper = setup();
   expect(wrapper.text()).not.toContain('从车辆库选择');
   expect(load).not.toHaveBeenCalled();
@@ -63,21 +65,41 @@ test.each([
   expect(wrapper.emitted('update:vehicleRef')).toBeUndefined();
   await wrapper.get('[role="option"]').trigger('click');
   expect(wrapper.emitted('update:vehicleRef')?.at(-1)).toEqual([expected]);
-  expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([details]);
+  expect(wrapper.emitted('update:modelValue')).toEqual([[{ ...details, [key]: query }], [filled]]);
   expect(wrapper.findAll('.vehicle-grid input').map(i => (i.element as HTMLInputElement).value))
-    .toEqual([details.number, details.model, details.formation]);
+    .toEqual([filled.number, filled.model, filled.formation]);
   expect(wrapper.find('[role="listbox"]').exists()).toBe(false);
+  await input.setValue('手动修改');
+  await input.trigger('focusout');
+  expect((input.element as HTMLInputElement).value).toBe('手动修改');
+  expect(wrapper.emitted('update:vehicleRef')).toEqual([[expected]]);
   expect(wrapper.text()).toContain('已选车辆');
+});
+
+test('车辆组默认折叠，有内容时展开，清空最后一项保持展开', async () => {
+  const empty = { model: '', number: '', formation: '' };
+  const wrapper = setup({ modelValue: empty });
+  const group = wrapper.get<HTMLDetailsElement>('details.ride-group');
+  expect(group.element.open).toBe(false);
+  expect(group.get('summary').text()).toBe('车辆信息 已填 0/3 项');
+  expect(group.get('[data-ride-group="vehicle"] legend.sr-only').text()).toBe('车辆信息');
+  await wrapper.setProps({ modelValue: { ...empty, formation: '001+002', number: ' ' } });
+  expect(group.element.open).toBe(true);
+  expect(group.get('summary').text()).toBe('车辆信息 已填 1/3 项');
+  await wrapper.get('input[id$="-formation"]').setValue('');
+  expect(group.get('summary').text()).toBe('车辆信息 已填 0/3 项');
+  expect(group.element.open).toBe(true);
 });
 
 test('键盘确认和输入法回车分开处理，关联信息显示在车辆卡片，手填框占位符留空', async () => {
   const wrapper = setup({ modelValue: { model: '', number: '', formation: '' } });
+  await wrapper.get('summary').trigger('click');
   const fields = wrapper.findAll('.vehicle-grid input');
   expect(fields.map(field => field.attributes('placeholder'))).toEqual(['', '', '']);
   for (const field of fields) expect(field.attributes('aria-describedby')).toBe(`${field.attributes('id')}-hint`);
   const input = wrapper.get('input[id$="-number"]');
   await input.trigger('focus');
-  await input.setValue('EX001');
+  await input.setValue('EX');
   input.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }));
   expect(wrapper.emitted('update:vehicleRef')).toBeUndefined();
   await input.trigger('keydown', { key: 'ArrowDown' });
@@ -86,7 +108,8 @@ test('键盘确认和输入法回车分开处理，关联信息显示在车辆�
   await flushPromises();
   expect(enter.defaultPrevented).toBe(true);
   expect(wrapper.emitted('update:vehicleRef')?.at(-1)).toEqual([carRef]);
-  expect((input.element as HTMLInputElement).value).toBe('');
+  expect((input.element as HTMLInputElement).value).toBe('EX001');
+  expect(wrapper.get('summary').text()).toBe('车辆信息 已填 3/3 项');
   expect(input.attributes('placeholder')).toBe('');
   expect(wrapper.get('.vehicle-association').text()).toContain('EX001');
   await input.trigger('focus');
@@ -129,6 +152,8 @@ test('加载失败可重试，输入和关联均保留', async () => {
 
 test('车厢关联会标记所属车型与编组，重新输入时从首项显示', async () => {
   const wrapper = setup({ vehicleRef: carRef, modelValue: { model: '', number: '', formation: '' } });
+  expect(wrapper.get<HTMLDetailsElement>('details').element.open).toBe(true);
+  expect(wrapper.get('summary').text()).toBe('车辆信息 已填 0/3 项');
   for (const field of ['model', 'formation']) {
     const input = wrapper.get(`input[id$="-${field}"]`);
     await input.trigger('focus');

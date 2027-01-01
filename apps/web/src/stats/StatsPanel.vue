@@ -84,7 +84,7 @@ const rows = computed(() =>
 );
 const totals = computed(() => (props.data && rows.value.length ? statisticsTotals(props.data, currentScope.value) : []));
 const cities = computed(() => (props.data ? allCityOptions(props.data, props.cityNames) : []));
-const retryable = computed(() => canRecalculate(props.calculation));
+const retryable = computed(() => props.calculation.kind !== 'ready' && canRecalculate(props.calculation));
 const totalsDescribedBy = computed(() => totals.value.map((_, index) => `stats-total-${index}`).join(' '));
 const calc = ref<HTMLElement | null>(null);
 
@@ -148,13 +148,12 @@ function parseRowPercent(completed: string, denominator: string): number | null 
       <h2 id="stats-title">完成度统计</h2>
     </div>
 
-    <div v-if="calculation.message || calculation.retryable" class="calc-bar" :class="`calc-bar--${calculation.kind}`">
-      <p v-if="calculation.message" id="stats-calc" ref="calc" class="calc" :class="calculation.kind" role="status" aria-live="polite" tabindex="-1">
+    <div v-if="calculation.message" class="calc-bar" :class="`calc-bar--${calculation.kind}`">
+      <p id="stats-calc" ref="calc" class="calc" :class="calculation.kind" role="status" aria-live="polite" tabindex="-1">
         {{ calculation.message }}
         <span v-if="calculation.showsOldResult" class="old" aria-hidden="true">旧结果</span>
       </p>
-      <button v-if="retryable" type="button" class="small"
-        :class="{ primary: calculation.kind !== 'ready' }" :disabled="busy" @click="emit('recalculate')">
+      <button v-if="retryable" type="button" class="small primary" :disabled="busy" @click="emit('recalculate')">
         {{ calculation.kind === 'failed' ? '重试统计' : '重新计算' }}
       </button>
     </div>
@@ -185,6 +184,12 @@ function parseRowPercent(completed: string, denominator: string): number | null 
     </div>
 
     <div class="controls">
+      <!-- 名称只由这个原生 label 提供；分组不挂 aria-labelledby 避免读屏重念。 -->
+      <label for="stats-date" class="date-control"><span>统计基准日</span>
+        <DateField id="stats-date" :value="onDate" :min="minDate" :max="maxDate" :disabled="busy"
+          :aria-invalid="calculation.kind === 'failed'" :aria-describedby="calculation.message ? 'stats-calc' : undefined"
+          @change="changeDate" />
+      </label>
       <SearchSelect id="stats-dimension" label="统计维度" placeholder="请选择统计维度" :model-value="dimension" :options="dimensionOptions"
         :disabled="busy" :clearable="false" @update:model-value="dimension = $event as StatisticsDimension" />
       <fieldset class="basis">
@@ -202,12 +207,6 @@ function parseRowPercent(completed: string, denominator: string): number | null 
         <SearchSelect id="stats-area" v-model="area" label="范围" placeholder="请输入城市名" :options="cities" :disabled="busy" :clearable="false" />
       </template>
       <label class="check"><input v-model="includeRetired" type="checkbox" :disabled="busy" /> <span>含废线</span></label>
-      <!-- 名称只由这个原生 label 提供；分组不挂 aria-labelledby 避免读屏重念。 -->
-      <label for="stats-date" class="date-control"><span>统计基准日</span>
-        <DateField id="stats-date" :value="onDate" :min="minDate" :max="maxDate" :disabled="busy"
-          :aria-invalid="calculation.kind === 'failed'" :aria-describedby="calculation.message ? 'stats-calc' : undefined"
-          @change="changeDate" />
-      </label>
     </div>
 
     <div v-if="rows.length > 0" class="table-scroll" role="region" tabindex="0"

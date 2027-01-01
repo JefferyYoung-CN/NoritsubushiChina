@@ -47,7 +47,8 @@ const groups = RIDE_DETAIL_GROUPS.map(group => {
   });
   // 清空最后一项时保持展开，避免正在编辑的控件失去焦点。
   watch(count, value => { if (value) opened[group.id] = true; }, { immediate: true });
-  return { ...group, count };
+  const total = group.fields.length + (group.id === 'seating' ? 1 : 0);
+  return { ...group, count, total };
 });
 watch(boardingErrors, errors => { if (errors.length) opened.boarding = true; }, { immediate: true });
 watch(fareErrors, errors => { if (errors.length) opened.seating = true; }, { immediate: true });
@@ -79,11 +80,11 @@ function fieldInvalid(key: RideTextKey): 'true' | undefined {
     <details class="ride-group" :open="opened[group.id]"
       @toggle="opened[group.id] = ($event.target as HTMLDetailsElement).open">
       <summary>
-        {{ group.title }}（均可选）
-        <span v-if="group.count.value" class="filled-count">已填 {{ group.count.value }} 项</span>
+        {{ group.title }}
+        <span class="filled-count" :class="{ 'is-empty': !group.count.value }">已填 {{ group.count.value }}/{{ group.total }} 项</span>
       </summary>
       <fieldset :disabled="disabled" class="ride-details-fields" :data-ride-group="group.id">
-        <legend class="sr-only">{{ group.title }}（均可选）</legend>
+        <legend class="sr-only">{{ group.title }}</legend>
         <div class="ride-grid">
           <label v-for="field in group.fields" :key="field.key" :class="{ 'date-field': field.inputType === 'date' }">
             <span>{{ field.label }}</span>
@@ -150,14 +151,19 @@ input, select { width: 100%; min-width: 0; min-height: 44px; padding: .45rem .55
 .fare-inputs { display: grid; grid-template-columns: minmax(9.5rem, auto) minmax(0, 1fr); gap: .5rem; min-width: 0; }
 .fare-inputs label { display: grid; min-width: 0; }
 .field-error { margin: 0; padding: .4rem .6rem; font-size: .86rem; color: var(--danger); background: var(--danger-soft); border-left: 3px solid var(--danger); border-radius: 0 var(--radius-1) var(--radius-1) 0; overflow-wrap: anywhere; }
-.ride-group { min-width: 0; border: 1px solid var(--line-strong); border-radius: var(--radius-1); background: var(--surface); }
-summary { min-height: 44px; padding: .65rem .6rem; cursor: pointer; font-size: .9rem; font-weight: 600; }
-summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-.filled-count { margin-left: .35rem; padding: .1rem .4rem; font-size: .8rem; color: var(--brand); background: var(--brand-soft); border-radius: var(--radius-1); }
 @media (max-width: 600px) {
   .ride-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .date-field { grid-column: 1 / -1; }
   .fare-inputs { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
   input, select { padding-inline: .3rem; }
 }
+</style>
+
+<style>
+/* 车辆组由插槽传入，四组共用折叠标题和计数样式。 */
+.ride-group { min-width: 0; border: 1px solid var(--line-strong); border-radius: var(--radius-1); background: var(--surface); }
+.ride-group > summary { min-height: 44px; padding: .65rem .6rem; cursor: pointer; font-size: .9rem; font-weight: 600; }
+.ride-group > summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.ride-group .filled-count { margin-left: .35rem; padding: .1rem .4rem; font-size: .8rem; color: var(--brand); background: var(--brand-soft); border-radius: var(--radius-1); }
+.ride-group .filled-count.is-empty { color: var(--ink-2); background: var(--page); }
 </style>

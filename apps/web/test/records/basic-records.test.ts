@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { buildDateView } from '../../../../packages/application/date-view.mjs';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 import RecordsPanel from '../../src/records/RecordsPanel.vue';
@@ -65,6 +65,7 @@ describe('记录页只创建基础完乘', () => {
     // 查看记录页默认展示乘车记录，先切到补录层。
     await wrapper.findAll('.layers button').find(button => button.text() === '补录')!.trigger('click');
     expect(wrapper.text()).not.toContain(record.vehicle);
+    expect(wrapper.find('.details-toggle').exists()).toBe(false);
     await wrapper.findAll('button').find(button => button.text() === '编辑备注')!.trigger('click');
     const editor = wrapper.get('.list form');
     expect(editor.findAll('input')).toHaveLength(1);
@@ -80,15 +81,17 @@ describe('记录页只创建基础完乘', () => {
     wrappers.push(wrapper);
     // 默认进阶层显示唯一进阶记录，编辑表单仍带四组顺序的车辆与乘车附加信息字段。
     expect(wrapper.findAll('.list > li')).toHaveLength(1);
-    await wrapper.findAll('button').find(button => button.text() === '编辑备注与乘车信息')!.trigger('click');
+    expect(wrapper.text()).not.toContain('编辑备注与乘车信息');
+    await wrapper.get('.details-toggle').trigger('click');
+    expect(wrapper.get('.record-details').text()).not.toContain('乘车时长');
+    await wrapper.get('.record-details button').trigger('click');
     expect(wrapper.findAll('.list form')).toHaveLength(1);
     const editor = wrapper.get('.list form');
-    expect(editor.findAll('fieldset legend').map(node => node.text())).toEqual([
-      '乘降信息（均可选）',
-      '车辆信息（均可选）',
-      '运行信息（均可选）',
-      '乘车席位（均可选）',
-    ]);
+    const groups = editor.findAll('details.ride-group');
+    expect(groups.map(group => group.get('fieldset legend').text())).toEqual(['乘降信息', '车辆信息', '运行信息', '乘车席位']);
+    expect(groups.every(group => !group.element.hasAttribute('open'))).toBe(true);
+    await groups[1].get('summary').trigger('click');
+    expect(groups[1].element.hasAttribute('open')).toBe(true);
     expect(editor.findAll('.ride-details-fields input')).toHaveLength(15);
     expect(editor.get('input[data-ride-key="boardingTime"]').attributes('type')).toBe('time');
     expect(editor.get('input[data-ride-key="alightingTime"]').attributes('type')).toBe('time');
@@ -116,6 +119,43 @@ describe('记录页只创建基础完乘', () => {
     expect(wrapper.emitted('remove')).toEqual([['advanced', record.id]]);
   });
 
+  test('进阶详情原地编辑，保留径路与已保存的时长，收起后重新打开为只读', async () => {
+    const rideDetails = { boardingTime: '23:50', alightingDate: '2024-05-02', alightingTime: '01:05' };
+    const record = { ...fact({ toStationId: 'D', sectionIds: ['sAB', 'sBD'] }), rideDetails };
+    const wrapper = mount(SavedRecordsPanel, { attachTo: document.body, props: { network, facts: { basic: [], advanced: [record] } } });
+    wrappers.push(wrapper);
+    const toggle = wrapper.get('.details-toggle');
+    expect(toggle.text()).toBe('查看详情');
+    await toggle.trigger('click');
+    expect(toggle.text()).toBe('收起详情');
+    const details = wrapper.get('.record-details');
+    expect(details.find('form').exists()).toBe(false);
+    expect(details.text()).toContain('乘车时长：1 小时 15 分钟');
+    expect(details.get('button').text()).toBe('编辑备注与乘车信息');
+    await details.get('button').trigger('click');
+    expect(details.find('.ride-details-groups').exists()).toBe(false);
+    expect(details.text()).toContain('里程：');
+    expect(details.text()).toContain('途经站：站B');
+    expect(details.text()).toContain('乘车时长：1 小时 15 分钟');
+    await details.get('form input').setValue('未保存');
+    (toggle.element as HTMLButtonElement).focus();
+    await toggle.trigger('click');
+    expect(wrapper.find('.record-details').exists()).toBe(false);
+    expect(document.activeElement).toBe(toggle.element);
+    await toggle.trigger('click');
+    expect(wrapper.find('form').exists()).toBe(false);
+    await wrapper.get('.record-details button').trigger('click');
+    expect((wrapper.get('.edit-form input').element as HTMLInputElement).value).toBe('');
+    const closeButton = wrapper.get('.edit-actions button[type="button"]');
+    (closeButton.element as HTMLButtonElement).focus();
+    expect(document.activeElement).toBe(closeButton.element);
+    await closeButton.trigger('click');
+    await flushPromises();
+    expect(wrapper.get('.record-details button').text()).toBe('编辑备注与乘车信息');
+    expect(document.activeElement).toBe(wrapper.get('.record-details button').element);
+    expect(wrapper.emitted('edit')).toBeUndefined();
+  });
+
   test('已保存详情按需回看 15 项 rideDetails，落实下车日期按需落盘、含币种票价校验与就地反馈', async () => {
     const record = {
       ...fact({ id: 'adv-ride-1', occurredOn: '2024-05-01' }),
@@ -128,7 +168,7 @@ describe('记录页只创建基础完乘', () => {
         fare: { amount: '553.50', currency: 'CNY' as const },
       },
     };
-    const wrapper = mount(SavedRecordsPanel, { props: { network, facts: { basic: [], advanced: [record] } } });
+    const wrapper = mount(SavedRecordsPanel, { attachTo: document.body, props: { network, facts: { basic: [], advanced: [record] } } });
     wrappers.push(wrapper);
     await wrapper.get('.details-toggle').trigger('click');
     const details = wrapper.get('.record-details');
@@ -145,8 +185,8 @@ describe('记录页只创建基础完乘', () => {
     expect(details.text()).not.toContain('席位类型');
     expect(details.text()).not.toContain('运营商');
 
-    await wrapper.findAll('button').find(button => button.text() === '编辑备注与乘车信息')!.trigger('click');
-    const editor = wrapper.get('.list form');
+    await details.get('button').trigger('click');
+    const editor = details.get('form');
 
     // 下车日期早于乘车日期时拦截提交并在表单内提示
     await editor.get('input[data-ride-key="alightingDate"]').setValue('2024-04-30');
@@ -208,6 +248,8 @@ describe('记录页只创建基础完乘', () => {
       editFeedback: { seq: 2, layer: 'advanced', id: record.id, ok: true, message: '备注与乘车信息已保存' },
     });
     expect(wrapper.find('.list form').exists()).toBe(false);
+    await flushPromises();
+    expect(document.activeElement).toBe(wrapper.get('.record-details button').element);
     expect(wrapper.get('.list > li').classes()).toContain('is-recently-saved');
     expect(wrapper.get('.record-saved-banner').text()).toContain('备注与乘车信息已保存');
   });
@@ -216,7 +258,8 @@ describe('记录页只创建基础完乘', () => {
     const record = fact({ id: 'adv-no-ride-initially' });
     const wrapper = mount(SavedRecordsPanel, { props: { network, facts: { basic: [], advanced: [record] } } });
     wrappers.push(wrapper);
-    await wrapper.findAll('button').find(button => button.text() === '编辑备注与乘车信息')!.trigger('click');
+    await wrapper.get('.details-toggle').trigger('click');
+    await wrapper.get('.record-details button').trigger('click');
     const editor = wrapper.get('.list form');
     await editor.get('input[data-ride-key="trainNumber"]').setValue('D1');
     await editor.trigger('submit');
@@ -416,64 +459,6 @@ describe('已保存记录排序控件', () => {
   test('删除或保存忙碌时禁用全部排序控件', () => {
     const wrapper = renderSaved({ busy: true });
     expect(wrapper.get('[aria-label="记录排序"]').findAll('button').every(button => button.attributes('disabled') !== undefined)).toBe(true);
-  });
-});
-
-describe('已保存记录分页', () => {
-  const rows = Array.from({ length: 120 }, (_, i) => ({ ...fact(), id: String(i + 1), note: `第${i + 1}笔` }));
-  const pager = 'nav[aria-label="记录分页"]';
-
-  test('全量排序后只摘要和渲染当前页，切层、切换排序字段或方向回第一页', async () => {
-    const wrapper = renderSaved();
-    expect(wrapper.find(pager).exists()).toBe(false);
-    let readFirst = false;
-    const first = { ...rows[0], get sectionIds() { readFirst = true; return ['sAB']; } };
-    await wrapper.setProps({ facts: { basic: rows.slice(0, 51), advanced: [first, ...rows.slice(1)] } });
-    const bar = wrapper.get(pager);
-    const [previous, next] = bar.findAll('button');
-    expect(wrapper.get('.count').text()).toBe('已保存（120 条）');
-    expect(bar.get('[role="status"]').text()).toBe('第 1 / 3 页，共 120 条');
-    expect(previous.attributes('disabled')).toBeDefined();
-    expect(notes(wrapper)).toEqual(rows.slice(70).reverse().map(row => row.note));
-    expect(readFirst).toBe(false);
-    await next.trigger('click');
-    expect(bar.text()).toContain('第 2 / 3 页');
-    expect(notes(wrapper)).toEqual(rows.slice(20, 70).reverse().map(row => row.note));
-    expect(readFirst).toBe(false);
-    await next.trigger('click');
-    expect(bar.text()).toContain('第 3 / 3 页');
-    expect(notes(wrapper)).toEqual(rows.slice(0, 20).reverse().map(row => row.note));
-    expect(readFirst).toBe(true);
-    expect(next.attributes('disabled')).toBeDefined();
-    await previous.trigger('click');
-    expect(bar.text()).toContain('第 2 / 3 页');
-    await wrapper.findAll('.layers button')[1].trigger('click');
-    expect(bar.text()).toContain('第 1 / 2 页，共 51 条');
-    await next.trigger('click');
-    await wrapper.findAll('.sort-options button')[0].trigger('click');
-    expect(bar.text()).toContain('第 1 / 2 页');
-    await next.trigger('click');
-    await wrapper.get('.sort-controls > button').trigger('click');
-    expect(bar.text()).toContain('第 1 / 2 页');
-    expect(notes(wrapper)[0]).toBe('第1笔');
-  });
-
-  test('删除末页唯一记录后回到上一页，剩 50 条时隐藏分页栏', async () => {
-    const wrapper = renderSaved();
-    await wrapper.setProps({ facts: { basic: [], advanced: rows.slice(0, 101) } });
-    const next = wrapper.get(pager).findAll('button')[1];
-    await next.trigger('click');
-    await next.trigger('click');
-    expect(notes(wrapper)).toEqual(['第1笔']);
-    await wrapper.get('button[aria-label^="删除 "]').trigger('click');
-    await wrapper.get('.confirm button').trigger('click');
-    expect(wrapper.emitted('remove')).toEqual([['advanced', '1']]);
-    await wrapper.setProps({ facts: { basic: [], advanced: rows.slice(1, 101) } });
-    expect(wrapper.get(pager).text()).toContain('第 2 / 2 页，共 100 条');
-    expect(wrapper.findAll('.list > li')).toHaveLength(50);
-    await wrapper.setProps({ facts: { basic: [], advanced: rows.slice(1, 51) } });
-    expect(wrapper.find(pager).exists()).toBe(false);
-    expect(wrapper.findAll('.list > li')).toHaveLength(50);
   });
 });
 

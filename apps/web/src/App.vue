@@ -45,7 +45,7 @@ const props = defineProps<{ loadInput?: InputLoader; apiBaseUrl?: string; cloudF
 type LoadState = { kind: 'loading' } | { kind: 'ready'; overview: InputOverview }
   | { kind: 'error'; code: string; message: string; retryable: boolean };
 const state = shallowRef<LoadState>({ kind: 'loading' });
-const feedback = ref<InstanceType<typeof OverviewPanel>>();
+const feedback = ref<InstanceType<typeof OverviewPanel>>(), contentEl = ref<HTMLElement>();
 const network = shallowRef<TransitNetwork | null>(null);
 const view = ref<ActiveView>('advanced');
 const pageCopy = computed(() => PAGE_COPY[view.value]);
@@ -208,7 +208,10 @@ async function load(moveFocus = false): Promise<void> {
   }
   if (moveFocus && !disposed && id === requestId) {
     await nextTick();
-    if (!disposed && id === requestId) feedback.value?.focusFeedback(state.value.kind === 'error' ? 'error' : 'loaded');
+    if (disposed || id !== requestId) return;
+    if (feedback.value?.focusFeedback(state.value.kind === 'error' ? 'error' : 'loaded')) return;
+    if (state.value.kind === 'ready' && !status.value) status.value = '数据已就绪';
+    contentEl.value?.focus();
   }
 }
 async function switchActiveWorkspace() {
@@ -408,7 +411,7 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
       </div>
     </nav>
   </div>
-  <main id="content" tabindex="-1" :aria-busy="busy || state.kind === 'loading' ? 'true' : 'false'">
+  <main id="content" ref="contentEl" tabindex="-1" :aria-busy="busy || state.kind === 'loading' ? 'true' : 'false'">
     <header class="page-head">
       <h1 id="page-title">{{ pageCopy.title }}</h1>
       <p v-if="pageCopy.lead" class="page-lead">{{ pageCopy.lead }}</p>

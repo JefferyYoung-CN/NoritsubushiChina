@@ -1,13 +1,12 @@
 /**
  * 反馈 Issue 的预填内容与链接拼装。
  *
- * 预填只带四类诊断信息：应用版本、数据快照标识、页面或操作、错误码；邮箱、账号标识与
- * 记录内容不进预填，因为 Issue 公开可见。字段缺失时如实写「无」而不阻塞提交。
+ * 预填只带三类诊断信息：应用版本、页面或操作、错误码；内部快照标识与邮箱、账号标识、
+ * 记录内容都不进预填，因为 Issue 公开可见。字段缺失时如实写「无」而不阻塞提交。
  * 这里是纯函数，界面与跳转在 FeedbackLink.vue。
  */
 export interface FeedbackDiagnostics {
   readonly version: string;
-  readonly snapshotId: string | null;
   readonly page: string;
   readonly errorCode: string | null;
 }
@@ -44,7 +43,6 @@ export function normalizeRepoUrl(value: string | null | undefined): string | nul
 export function diagnosticRows(diagnostics: FeedbackDiagnostics): readonly DiagnosticRow[] {
   return [
     { label: '应用版本', value: diagnostics.version || ABSENT },
-    { label: '数据快照', value: diagnostics.snapshotId || ABSENT },
     { label: '页面或操作', value: diagnostics.page || ABSENT },
     { label: '错误码', value: diagnostics.errorCode || ABSENT },
   ];

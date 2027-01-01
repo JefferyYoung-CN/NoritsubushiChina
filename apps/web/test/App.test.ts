@@ -43,7 +43,6 @@ vi.mock('../src/integration/workspace', () => ({ createWorkspace: () => {
     async removeRecord(...args: unknown[]) { mocks.remove(...args); return emit(ready()); },
     dispose() {} };
 } }));
-
 const wrappers: ReturnType<typeof mount>[] = [];
 const render = () => { const wrapper = mount(App); wrappers.push(wrapper); return wrapper; };
 /** 手动选站默认收起：先展开面板，再依次选出发站与到达站。 */
@@ -96,6 +95,7 @@ describe('App user flows', () => {
   });
   test('默认显示乘车记录，不显示概览和图片页签或面板', async () => {
     const wrapper = render(); await flushPromises();
+    expect(wrapper.find('[aria-label="应用数据状态"]').exists()).toBe(false);
     expect(wrapper.findAll('[role="tab"]').map(node => node.text())).toEqual(['乘车记录', '查看记录', '统计', '地图', '补录', '数据管理']);
     expect(wrapper.get('#tab-advanced').attributes('aria-selected')).toBe('true');
     expect(wrapper.get('#tab-advanced').attributes('tabindex')).toBe('0');
@@ -111,7 +111,9 @@ describe('App user flows', () => {
     expect(summary.get('h2').text()).toBe('数据快照');
     expect(summary.find('.read-only').exists()).toBe(false);
     expect(summary.findAll('.counts dd').map(node => node.text())).toEqual(['4站', '3段', '1条']);
-    for (const text of ['snap-2024-01-01', '2024-01-01', '2030-12-31', '示例市', '未声明覆盖范围']) expect(summary.text()).toContain(text);
+    for (const text of ['2024-01-01', '2030-12-31', '示例市', '未声明覆盖范围']) expect(summary.text()).toContain(text);
+    expect(summary.text()).not.toContain('snap-2024-01-01');
+    expect(summary.text()).not.toContain('内部快照标识');
     expect(wrapper.find('.browser, .envelope-notice, .source-badge, .eyebrow, .source-label, .status-dot, .page-lead').exists()).toBe(false);
   });
   test('every page defaults to local today, clamped to the loaded coverage window', async () => {
@@ -212,14 +214,14 @@ describe('App user flows', () => {
     expect(document.activeElement).toBe(wrapper.get('[role="alert"]').element);
     await wrapper.get('[role="alert"] button').trigger('click'); await flushPromises();
     expect(mocks.load).toHaveBeenCalledTimes(2); expect(mocks.open).toHaveBeenCalledTimes(1);
-    expect(wrapper.findAll('[role="tab"]')).toHaveLength(6);
-    expect(document.activeElement).toBe(wrapper.get('[aria-label="数据已就绪"]').element);
+    expect(wrapper.findAll('[role="tab"]')).toHaveLength(6); expect(wrapper.find('[aria-label="应用数据状态"]').exists()).toBe(false);
+    expect(document.activeElement).toBe(wrapper.get('#content').element);
   });
   test('valid empty network shows empty state and no fabricated counts', async () => {
     const network = { ...fixtureNetwork(), stations: [], sections: [], services: [] };
     mocks.load.mockResolvedValue({ kind: 'ready', data: { network, networks: new Map([[network.snapshotId, network]]) } });
     const wrapper = render(); await flushPromises();
-    expect(wrapper.get('.loaded .empty').text()).toBe('当前数据包为空，请重新加载。');
+    expect(wrapper.get('.loaded .empty').text()).toBe('当前数据包为空，请重新加载。'); expect(wrapper.get('.loaded button').text()).toBe('重新校验数据');
     await wrapper.get('#tab-stats').trigger('click'); await flushPromises();
     expect(wrapper.findAll('.counts dd').map(node => node.text())).toEqual(['0站', '0段', '0条']);
   });
@@ -408,9 +410,7 @@ describe('App 进阶保存与车辆补录', () => {
     const record = mocks.writeAdvanced.mock.calls.at(-1)![0] as { id: string };
     expect(mocks.calculate).toHaveBeenCalledOnce();
     await wrapper.findAll('button').find(row => row.text() === '填写车辆与乘车信息')!.trigger('click');
-    expect(wrapper.findAll('.saved-prompt fieldset legend').map(node => node.text()))
-      .toEqual(['乘降信息（均可选）', '车辆信息（均可选）', '运行信息（均可选）', '乘车席位（均可选）']);
-    expect(wrapper.findAll('.ride-details-fields input')).toHaveLength(15);
+    expect(wrapper.findAll('.saved-prompt details:not([open]) legend').map(n => n.text())).toEqual(['乘降信息', '车辆信息', '运行信息', '乘车席位']); expect(wrapper.findAll('.ride-details-fields input')).toHaveLength(15);
     const rideDetails = { trainNumber: 'D001', destination: '示例南站', fare: { amount: '28.50', currency: 'HKD' } };
     expect((wrapper.get('.ride-details-fields input[data-ride-key="alightingDate"]').element as HTMLInputElement).value).toBe('2026-10-30');
     await wrapper.get('.ride-details-fields input[data-ride-key="trainNumber"]').setValue(' D001 ');
@@ -448,8 +448,9 @@ describe('App 进阶保存与车辆补录', () => {
     await wrapper.get('.save form').trigger('submit'); await flushPromises();
     await wrapper.get('#tab-saved').trigger('click'); await flushPromises();
     expect(wrapper.find('#panel-saved > p').exists()).toBe(false);
-    await wrapper.findAll('button').find(button => button.text() === '编辑备注与乘车信息')!.trigger('click');
-    const editor = wrapper.get('#panel-saved .edit-form');
+    await wrapper.get('#panel-saved .details-toggle').trigger('click');
+    await wrapper.get('.record-details').findAll('button').find(button => button.text() === '编辑备注与乘车信息')!.trigger('click');
+    const editor = wrapper.get('#panel-saved .record-details .edit-form');
     await editor.get('input[data-ride-key="carNumber"]').setValue('05车');
     await editor.get('input[data-ride-key="seatNumber"]').setValue('12F');
     await editor.get('input[data-ride-key="fareAmount"]').setValue('6.50');
@@ -461,7 +462,6 @@ describe('App 进阶保存与车辆补录', () => {
     expect(wrapper.find('#panel-saved .edit-form').exists()).toBe(false);
     expect(wrapper.get('#panel-saved .list > li').classes()).toContain('is-recently-saved');
     expect(wrapper.get('#panel-saved .record-saved-banner').text()).toContain('备注与乘车信息已保存');
-    await wrapper.get('#panel-saved .details-toggle').trigger('click');
     const detailsText = wrapper.get('#panel-saved .record-details').text();
     expect(detailsText).toContain('05车');
     expect(detailsText).toContain('12F');

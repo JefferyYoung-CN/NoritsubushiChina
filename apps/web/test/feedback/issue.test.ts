@@ -6,34 +6,32 @@ import {
 
 const FULL = {
   version: 'alpha.01',
-  snapshotId: 'simulated-demo-0001',
   page: '乘车记录',
   errorCode: 'E_STORAGE',
 };
 
 describe('反馈预填的诊断字段', () => {
-  test('四项按固定顺序列出，带实际值', () => {
+  test('三项按固定顺序列出，带实际值', () => {
     expect(diagnosticRows(FULL)).toEqual([
       { label: '应用版本', value: 'alpha.01' },
-      { label: '数据快照', value: 'simulated-demo-0001' },
       { label: '页面或操作', value: '乘车记录' },
       { label: '错误码', value: 'E_STORAGE' },
     ]);
   });
 
-  test('快照与错误码缺失时写「无」，不丢字段也不阻塞', () => {
-    const rows = diagnosticRows({ ...FULL, snapshotId: null, errorCode: null });
-    expect(rows[1]?.value).toBe(ABSENT);
-    expect(rows[3]?.value).toBe(ABSENT);
-    expect(rows).toHaveLength(4);
+  test('错误码缺失时写「无」，不丢字段也不阻塞', () => {
+    const rows = diagnosticRows({ ...FULL, errorCode: null });
+    expect(rows[2]?.value).toBe(ABSENT);
+    expect(rows).toHaveLength(3);
   });
 
-  test('正文含四个字段小节与三个提示小节，字段值原样带入', () => {
+  test('正文含三个字段小节与三个提示小节，字段值原样带入，不含数据快照', () => {
     const body = buildFeedbackBody(FULL);
-    for (const heading of ['### 应用版本', '### 数据快照', '### 页面或操作', '### 错误码', '### 问题描述', '### 复现步骤', '### 其他补充']) {
+    for (const heading of ['### 应用版本', '### 页面或操作', '### 错误码', '### 问题描述', '### 复现步骤', '### 其他补充']) {
       expect(body).toContain(heading);
     }
-    expect(body).toContain('simulated-demo-0001');
+    expect(body).not.toContain('数据快照');
+    expect(body).not.toContain('snapshotId');
     expect(body).toContain('E_STORAGE');
   });
 

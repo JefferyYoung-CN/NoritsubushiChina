@@ -31,7 +31,6 @@ const activeIndex = ref(-1);
 const above = ref(false);
 const menuHeight = ref('18rem');
 const renderLimit = ref(props.pageSize ?? Infinity);
-let originalText = '';
 const selected = computed(() => props.options.find(option => option.id === props.modelValue));
 const results = computed(() => {
   if (!props.filterOptions) return props.options;
@@ -59,8 +58,7 @@ function announceResults(): void {
 
 function expand(): void {
   if (props.disabled || open.value) return;
-  originalText = props.textValue ?? '';
-  query.value = props.allowCustom ? originalText : '';
+  query.value = props.allowCustom ? props.textValue ?? '' : '';
   activeIndex.value = -1;
   open.value = true;
   emit('opened');
@@ -75,9 +73,6 @@ function close(): void {
 function choose(index: number): void {
   const option = results.value[index];
   if (props.disabled || composing.value || !option) return;
-  // A search may replace the visible draft. Choosing a catalogue option keeps
-  // the separate hand-written value that was present before this query.
-  if (props.allowCustom) emit('inputText', originalText);
   emit('update:modelValue', option.id);
   close();
 }

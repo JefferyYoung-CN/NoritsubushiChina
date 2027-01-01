@@ -73,7 +73,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test('试点输入防抖，仅主动选择才写入引用，不读取静态车辆库', async () => {
+test('试点输入防抖，仅主动选择才写入引用并回填，不读取静态车辆库', async () => {
   request.mockResolvedValue(response(results()));
   const wrapper = fields();
   const input = wrapper.get('input[id$="-number"]');
@@ -90,6 +90,7 @@ test('试点输入防抖，仅主动选择才写入引用，不读取静态车�
   expect(wrapper.emitted('update:vehicleRef')).toBeUndefined();
   await wrapper.get('[role="option"]').trigger('click');
   expect(wrapper.emitted('update:vehicleRef')).toEqual([[choice.ref]]);
+  expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([{ number: 'EX001', model: '示例车型', formation: '001+002' }]);
   expect(local.load).not.toHaveBeenCalled();
 });
 

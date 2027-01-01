@@ -21,7 +21,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ changeDate: [date: string]; recalculate: [] }>();
 const scope = reactive<{ -readonly [K in keyof CompletionMapScope]: CompletionMapScope[K] }>({
-  layer: 'overall', cityId: 'all', lineId: 'all', includeRetired: true,
+  layer: 'overall', cityId: 'all', mode: 'all', includeRetired: true,
 });
 const completionReady = computed(() => !props.snapshotError && props.calculation.kind === 'ready' && props.derived !== null);
 const data = computed(() => buildCompletionMapData({ ...props, scope, completionReady: completionReady.value }));
@@ -38,8 +38,8 @@ const selectedStation = computed(() => showStations.value
 watch(showStations, visible => { if (!visible) selectedStationId.value = null; });
 const firstCompletedOn = computed(() => selectedStation.value?.completion === 'visited'
   ? props.derived?.stations.find(row => row.stationId === selectedStationId.value)?.firstCompletedOn : undefined);
-watch(() => data.value.lineOptions, options => {
-  if (scope.lineId !== 'all' && !options.some(row => row.id === scope.lineId)) scope.lineId = 'all';
+watch(() => data.value.modeOptions, options => {
+  if (scope.mode !== 'all' && !options.some(row => row.id === scope.mode)) scope.mode = 'all';
 });
 const km = (metres: number) => (metres / 1000).toFixed(1);
 const stationPercent = computed(() => data.value.summary.totalStations > 0
@@ -70,7 +70,7 @@ async function exportPoster() {
       network: props.network, onDate: props.onDate,
       showStations: wantsStations.value && stationVisibility.value.fullMapClear,
       scopeLabel: [layerNames[scope.layer], data.value.cityOptions.find(row => row.id === scope.cityId)?.name ?? '全部城市',
-        data.value.lineOptions.find(row => row.id === scope.lineId)?.name ?? '全部线路'].join(' · '),
+        data.value.modeOptions.find(row => row.id === scope.mode)?.name ?? '全部制式'].join(' · '),
       includeRetired: scope.includeRetired, stations: data.value.stations, sections: data.value.sections,
       sectionGeometry: props.sectionGeometry, summary: data.value.summary, preset: preset.value,
       sourceKind: props.sourceKind, attribution: props.attribution, snapshotId: props.network.snapshotId,
@@ -103,10 +103,10 @@ onUnmounted(() => { disposed = true; closePreview(); });
           <option v-for="city in data.cityOptions" :key="city.id" :value="city.id">{{ city.name }}</option>
         </select>
       </label>
-      <label class="filter-field" for="map-line"><span>线路</span>
-        <select id="map-line" v-model="scope.lineId">
-          <option value="all">全部线路</option>
-          <option v-for="line in data.lineOptions" :key="line.id" :value="line.id">{{ line.name }}</option>
+      <label class="filter-field" for="map-mode"><span>制式</span>
+        <select id="map-mode" v-model="scope.mode">
+          <option value="all">全部制式</option>
+          <option v-for="mode in data.modeOptions" :key="mode.id" :value="mode.id">{{ mode.name }}</option>
         </select>
       </label>
       <label class="filter-check" for="map-retired">

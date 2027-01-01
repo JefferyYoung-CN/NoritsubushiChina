@@ -6,7 +6,13 @@ import type { exportCompletionMapPng } from '../../src/map/export-map-png';
 import { makeNetwork, makeSection, makeStation } from './fixtures';
 
 const network = makeNetwork({
-  cities: [{ id: 'c1', name: '演示甲城' }, { id: 'c2', name: '演示乙城' }], operators: [], services: [],
+  cities: [{ id: 'c1', name: '演示甲城' }, { id: 'c2', name: '演示乙城' }],
+  operators: [{ id: 'o1', cityId: 'c1', name: '演示城轨', category: 'urban' },
+    { id: 'o2', cityId: 'c2', name: '演示国铁', category: 'national' }],
+  services: ['o1', 'o2'].map((operatorId, i) => ({ id: `service-${i}`, operatorId,
+    name: `演示运营线路${i}`, directions: [], from: '2000-01-01', until: null })),
+  memberships: ['hidden-section-a', 'hidden-section-b'].map((sectionId, i) => ({ sectionId,
+    serviceId: `service-${i}`, sequence: 1, from: '2000-01-01', until: i === 1 ? '2023-01-01' : null })),
   stations: [0, 1, 2, 3].map(i => makeStation(`hidden-station-${i}`, `演示站${i}`, `SECRET${i}`, 10 + i / 10, 20 + i / 10, i < 2 ? 'c1' : 'c2')),
   lines: ['l1', 'l2'].map((id, i) => ({ id, name: `演示线路${i}`, isLoop: false, directions: [], from: '2000-01-01', until: null })),
   sections: [makeSection('hidden-section-a', 'l1', 'hidden-station-0', 'hidden-station-1'),
@@ -62,15 +68,24 @@ describe('完乘地图主面板', () => {
     await wrapper.get('#map-page-date').setValue('2024-03-01');
     expect(wrapper.emitted('changeDate')).toEqual([['2024-03-01']]);
   });
-  it('城市切换重置无效线路，废线开关更新范围', async () => {
+  it('城市切换重置不存在的制式，废线开关更新范围', async () => {
     const wrapper = setup();
     expect(wrapper.findAll('.transit-map__section')).toHaveLength(2);
-    await wrapper.get('#map-line').setValue('l1');
-    await wrapper.get('#map-city').setValue('c2');
-    expect((wrapper.get('#map-line').element as HTMLSelectElement).value).toBe('all');
-    expect(wrapper.get('#map-line').text()).toContain('演示线路1');
-    expect(wrapper.get('#map-line').text()).not.toContain('演示线路0');
+    expect(wrapper.get('label[for="map-mode"] span').text()).toBe('制式');
+    expect(wrapper.get('#map-mode').findAll('option').map(row => row.text())).toEqual(['全部制式', '城轨', '国铁']);
+    await wrapper.get('#map-mode').setValue('urban');
     expect(wrapper.findAll('.transit-map__section')).toHaveLength(1);
+    expect(wrapper.findAll('.map-summary dd').map(row => row.text())).toEqual([
+      expect.stringContaining('1.0 / 1.0 km'), '1 / 1', '1 / 2（50.0%）',
+    ]);
+    await wrapper.get('#map-city').setValue('c2');
+    expect((wrapper.get('#map-mode').element as HTMLSelectElement).value).toBe('all');
+    expect(wrapper.get('#map-mode').text()).toContain('国铁');
+    expect(wrapper.get('#map-mode').text()).not.toContain('城轨');
+    expect(wrapper.findAll('.transit-map__section')).toHaveLength(1);
+    expect(wrapper.findAll('.map-summary dd').map(row => row.text())).toEqual([
+      expect.stringContaining('0.0 / 1.0 km'), '0 / 1', '0 / 2（0.0%）',
+    ]);
     await wrapper.get('#map-retired').setValue(false);
     expect(wrapper.findAll('.transit-map__section')).toHaveLength(0);
     expect(wrapper.get('.map-export-button').attributes('disabled')).toBeDefined();
@@ -136,9 +151,9 @@ describe('完乘地图主面板', () => {
     expect(wrapper.find('.map-station-detail').exists()).toBe(false);
     await wrapper.get('#map-stations').setValue(true);
     await wrapper.get('.map-station[data-station-id="hidden-station-0"]').trigger('click');
-    await wrapper.get('#map-line').setValue('l2');
+    await wrapper.get('#map-mode').setValue('national');
     expect(wrapper.find('.map-station-detail').exists()).toBe(false);
-    await wrapper.get('#map-line').setValue('all');
+    await wrapper.get('#map-mode').setValue('all');
     expect(wrapper.find('.map-station-detail').exists()).toBe(false);
   });
   it('仅补录显示中性车站，隐藏完站图例并说明补录不计完站', async () => {
@@ -159,11 +174,12 @@ describe('完乘地图主面板', () => {
     mockUrls();
     const exportPng = vi.fn<typeof exportCompletionMapPng>().mockResolvedValue(result);
     const sparse = setup({ exportPng });
-    await sparse.get('#map-line').setValue('l1');
+    await sparse.get('#map-mode').setValue('urban');
     expect(sparse.get('#map-stations').attributes('disabled')).toBeUndefined();
     await sparse.get('#map-stations').setValue(true);
     await sparse.get('.map-export-button').trigger('click'); await flushPromises();
     expect(exportPng.mock.calls[0][0].showStations).toBe(true);
+    expect(exportPng.mock.calls[0][0].scopeLabel).toBe('总体 · 全部城市 · 城轨');
     expect(exportPng.mock.calls[0][0].stations).toHaveLength(2);
     await sparse.get('#map-stations').setValue(false);
     await sparse.get('.map-export-button').trigger('click'); await flushPromises();
@@ -174,6 +190,7 @@ describe('完乘地图主面板', () => {
     expect(dense.findAll('.map-station').length).toBeGreaterThan(0);
     await dense.get('.map-export-button').trigger('click'); await flushPromises();
     expect(exportPng.mock.calls[2][0].showStations).toBe(false);
+    expect(exportPng.mock.calls[2][0].scopeLabel).toBe('总体 · 全部城市 · 全部制式');
     expect(exportPng.mock.calls[2][0].stations).toHaveLength(4);
     expect(exportPng.mock.calls[2][0].sections).toHaveLength(2);
   });
@@ -205,10 +222,10 @@ describe('完乘地图主面板', () => {
     mockUrls();
     const exportPng = vi.fn<typeof exportCompletionMapPng>().mockRejectedValueOnce(new Error('演示导出失败')).mockResolvedValue(result);
     const wrapper = setup({ exportPng });
-    await wrapper.get('#map-line').setValue('l1');
+    await wrapper.get('#map-mode').setValue('urban');
     await wrapper.get('.map-export-button').trigger('click'); await flushPromises();
     expect(wrapper.get('[role="alert"]').text()).toContain('演示导出失败');
-    expect((wrapper.get('#map-line').element as HTMLSelectElement).value).toBe('l1');
+    expect((wrapper.get('#map-mode').element as HTMLSelectElement).value).toBe('urban');
     await wrapper.get('[role="alert"] button').trigger('click'); await flushPromises();
     expect(exportPng).toHaveBeenCalledTimes(2);
     expect(wrapper.find('img').exists()).toBe(true);
