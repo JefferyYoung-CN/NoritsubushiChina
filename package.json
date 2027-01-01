@@ -13,9 +13,11 @@
     "demo:generate:showcase": "node demo-showcase/generate.mjs",
     "dev": "npm run prepare:showcase && npm run dev --workspace @noritsubushi/web --",
     "build": "npm run typecheck && npm run prepare:showcase && npm run build --workspace @noritsubushi/web",
+    "build:cloudflare:dev": "node tools/build-cloudflare-site.mjs --env dev",
+    "build:cloudflare:prod": "node tools/build-cloudflare-site.mjs --env production",
     "preview": "npm run preview --workspace @noritsubushi/web --",
     "typecheck": "npm run prepare:assets && npm run typecheck --workspace @noritsubushi/web",
-    "test": "npm run test:application && npm run test:ui",
+    "test": "npm run test:application && npm run test:ui && node --test deploy/cloudflare/transit-worker.test.mjs",
     "test:application": "node tools/test-application.mjs",
     "test:ui": "npm run prepare:assets && npm run test --workspace @noritsubushi/web",
     "verify:gates": "npm run prepare:assets && node tools/verify-web-gates.mjs"

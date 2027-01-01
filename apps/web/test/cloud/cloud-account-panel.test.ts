@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils';
-import { expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { PLAINTEXT_WARNING } from '../../../../packages/application/backup.mjs';
 import CloudAccountPanel from '../../src/cloud/CloudAccountPanel.vue';
 import CloudDataActions from '../../src/cloud/CloudDataActions.vue';
@@ -15,9 +15,28 @@ const dataProps = {
   message: '', errorMessage: '',
 };
 
-it('requires both privacy consents independently before registration', async () => {
-  const panel = mount(CloudAccountPanel, { props: accountProps });
+afterEach(() => vi.unstubAllEnvs());
+
+async function registerPanel(environment?: string) {
+  vi.resetModules();
+  vi.stubEnv('VITE_APP_ENV', environment);
+  const { default: Component } = await import('../../src/cloud/CloudAccountPanel.vue');
+  const panel = mount(Component, { props: accountProps });
   await panel.get('[aria-pressed="false"]').trigger('click');
+  return panel;
+}
+
+it.each(['dev', 'unknown', undefined])('uses internal Ohio notices for %s', async environment => {
+  const panel = await registerPanel(environment);
+  const server = 'AWS 俄亥俄测试服务器（仅内部开发测试）';
+  expect(panel.get('form .info').text()).toContain(server);
+  expect(panel.findAll('label.choice')[1].text()).toContain(server);
+  expect(panel.text()).not.toMatch(/东京|tokyo/);
+});
+
+it('requires both privacy consents independently before production registration', async () => {
+  const panel = await registerPanel('production');
+  expect(panel.get('form .info').text()).toContain('v1.1-aws-tokyo-draft');
   expect(panel.findAll('form .info p').map(p => p.text())).toEqual([
     '本网站的云端服务托管在 AWS 位于东京的服务器，用于向用户提供线网、车站和车辆数据，并保存用户的包括邮箱、乘车记录等行踪轨迹信息在内的个人信息。',
     '以上数据在传输和服务器上均采用加密保护，但并非端到端加密（运营方在必要排障时技术上可及）。',

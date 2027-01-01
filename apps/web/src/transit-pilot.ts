@@ -1,7 +1,9 @@
-import { inputAssets, vehicleAsset } from '../.generated/input-asset';
+import { createSnapshotIndex, type SnapshotDescriptor } from '../../../packages/application/history-snapshots.mjs';
+import { normalizeThroughPair, type ThroughServicePair } from '../../../packages/application/topology-mapping.mjs';
+import { array, day, fields, freeze, object, parseJson, requireValue, sha256, text, unique }
+  from '../../../packages/application/validation.mjs';
+import type { ReviewedMapping } from './integration/completion';
 import { requireAssets, resolveAssetManifest } from './integration/manifest';
-import type { NetworkAsset } from './network-loader';
-import { sha256 } from '../../../packages/application/validation.mjs';
 
 export const isTransitPilot = import.meta.env.VITE_TRANSIT_PILOT === '1';
 const root = '/internal/transit/';
@@ -18,41 +20,76 @@ function failure(code: string, message: string) {
   return Object.assign(new Error(message), { code });
 }
 
-// A released topology and its reviewed cross-version mapping must travel together.
-// The build pins only digests and IDs. Vehicle releases may advance independently.
-export async function loadPilotAssets(signal: AbortSignal): Promise<readonly NetworkAsset[]> {
-  const expected = requireAssets(resolveAssetManifest(inputAssets));
-  // The workspace has a 15 s deadline including validation of both snapshots.
+function readMapping(value: unknown) {
+  const table: Record<string, ReviewedMapping> = Object.create(null);
+  for (const [key, entry] of Object.entries(object(value, 'reviewedMapping'))) {
+    const row = fields(entry, ['snapshots', 'stationSplits', 'throughServicePairs'], [], 'reviewedMapping');
+    const snapshots = array(row.snapshots, 'snapshots', 1000).map(id => text(id, 'snapshotId'));
+    const stationSplits = array(row.stationSplits, 'stationSplits', 1000).map(raw => {
+      const split = fields(raw, ['retiredStationId', 'targetStationIds'], [], 'stationSplit');
+      const targetStationIds = array(split.targetStationIds, 'targetStationIds', 20).map(id => text(id, 'stationId'));
+      requireValue(targetStationIds.length, 'E_SCHEMA', 'targetStationIds', '拆分目标不能为空。');
+      return { retiredStationId: text(split.retiredStationId, 'retiredStationId'), targetStationIds };
+    });
+    unique(stationSplits, split => split.retiredStationId, 'stationSplits');
+    const throughServicePairs = array(row.throughServicePairs, 'throughServicePairs', 1000).map(raw => {
+      const pair = normalizeThroughPair(raw as ThroughServicePair);
+      return Array.isArray(raw) ? pair.services : pair;
+    });
+    table[text(key, 'snapshotId')] = { snapshots, stationSplits, throughServicePairs };
+  }
+  return freeze(table);
+}
+
+function readWindows(value: unknown, assets: readonly { snapshotId: string }[]) {
+  if (value === undefined) {
+    const legacy = import.meta.env.VITE_TRANSIT_WINDOWS;
+    if (!legacy) throw failure('E_SCHEMA', '基础数据目录缺少 windows，且未配置 VITE_TRANSIT_WINDOWS。');
+    value = parseJson(legacy, 'VITE_TRANSIT_WINDOWS');
+  }
+  const rows = array(value, 'windows', 1000);
+  if (rows.length !== assets.length) throw failure('E_SNAPSHOT', '快照窗口与资产数量不一致。');
+  const windows = rows.map((entry, i): SnapshotDescriptor => {
+    const row = fields(entry, ['snapshotId', 'snapshotAsOf', 'knowledgeThrough', 'coverageFrom', 'coverageTo'], [], 'windows');
+    const snapshotId = text(row.snapshotId, 'snapshotId');
+    if (snapshotId !== assets[i].snapshotId) throw failure('E_SNAPSHOT', '快照窗口与资产身份不一致。');
+    return { snapshotId, snapshotAsOf: day(row.snapshotAsOf, 'snapshotAsOf'),
+      knowledgeThrough: day(row.knowledgeThrough, 'knowledgeThrough'),
+      coverageFrom: day(row.coverageFrom, 'coverageFrom'), coverageTo: day(row.coverageTo, 'coverageTo') };
+  });
+  // The index validates dates and unique IDs but sorts by coverage. Keep the catalogue's asset order.
+  createSnapshotIndex(windows);
+  return freeze(windows);
+}
+
+export async function loadPilotCatalog(signal: AbortSignal) {
   const timeout = AbortSignal.timeout(2_500);
-  const pinned = () => {
-    vehicleVersion = (vehicleAsset as { sha256: string } | null)?.sha256 ?? null;
-    return expected;
-  };
-  let catalog;
+  let payload: unknown;
   try {
     const response = await fetch(root + 'catalog', { signal: AbortSignal.any([signal, timeout]),
       credentials: 'omit', cache: 'no-store', redirect: 'error' });
-    signal.throwIfAborted();
-    if (response.status >= 500) return pinned();
     if (!response.ok) throw failure('E_NETWORK', '基础数据目录暂时不可用，请重试。');
-    catalog = await response.json();
+    payload = await response.json();
   } catch (error) {
     signal.throwIfAborted();
-    // An unreachable catalogue can still use the exact signed-off local release.
-    // Missing files will report a normal load failure; never mix versions.
-    if (!(error instanceof TypeError) && !timeout.aborted) throw error;
-    return pinned();
+    if (timeout.aborted) throw failure('E_TIMEOUT', '读取基础数据目录超时。');
+    if (error instanceof TypeError) throw failure('E_NETWORK', '基础数据目录暂时不可用，请重试。');
+    throw error;
   }
   signal.throwIfAborted();
-  if (catalog?.schemaVersion !== 'transit-pilot.v1' || typeof catalog.vehicleVersion !== 'string' ||
+  const catalog = object(payload, 'catalog');
+  if (catalog.schemaVersion !== 'transit-pilot.v1' || typeof catalog.vehicleVersion !== 'string' ||
       !/^[a-f0-9]{64}$/.test(catalog.vehicleVersion)) throw failure('E_SCHEMA', '基础数据目录格式错误。');
-  const entries = requireAssets(resolveAssetManifest(catalog.assets));
-  if (entries.length !== expected.length || entries.some((item, i) => item.url !== expected[i].url ||
-      item.sha256 !== expected[i].sha256 || item.sourceKind !== expected[i].sourceKind)) {
-    throw failure('E_SNAPSHOT', '线网与本版映射不匹配，请刷新后重试。');
-  }
+  const rows = array(catalog.assets, 'assets', 1000);
+  const assets = requireAssets(resolveAssetManifest(rows)).map((entry, i) => {
+    const url = entry.url.startsWith(root) ? entry.url.slice(root.length) : entry.url;
+    if (names.exec(url)?.[1] !== entry.sha256) throw failure('E_CHECKSUM', '基础数据路径或摘要不匹配。');
+    return Object.freeze({ ...entry, url, snapshotId: text(object(rows[i], 'asset').snapshotId, 'snapshotId') });
+  });
+  const windows = readWindows(catalog.windows, assets);
+  const reviewedMapping = catalog.reviewedMapping === undefined ? undefined : readMapping(catalog.reviewedMapping);
   vehicleVersion = catalog.vehicleVersion;
-  return entries;
+  return Object.freeze({ assets: Object.freeze(assets), windows, reviewedMapping });
 }
 
 // Only immutable public network documents enter Cache Storage. Neither requests

@@ -1,7 +1,7 @@
 ﻿<script setup lang="ts">
 import { ref, watch } from 'vue';
 import type { CloudAccount } from './auth-store';
-import { PRIVACY_NOTICE_PARAGRAPHS, PRIVACY_NOTICE_VERSION } from './config';
+import { CLOUD_SERVER, PRIVACY_NOTICE_PARAGRAPHS, PRIVACY_NOTICE_VERSION } from './config';
 
 const props = defineProps<{
   mode: 'local' | 'cloud';
@@ -73,7 +73,7 @@ function register() {
         </label>
         <label class="choice">
           <input v-model="sensitive" type="checkbox" required />
-          我明确知悉并同意将乘车记录发送至 AWS 位于东京的服务器并加密保存（非端到端加密，运营方技术上可及）。
+          我明确知悉并同意将乘车记录发送至 {{ CLOUD_SERVER }}并加密保存（非端到端加密，运营方技术上可及）。
         </label>
         <p v-if="!privacy || !sensitive" class="warning">请分别勾选以上两项隐私同意后再提交注册。</p>
         <button type="submit" :disabled="busy || !privacy || !sensitive || !registrationCode">提交注册</button>
