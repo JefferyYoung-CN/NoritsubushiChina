@@ -106,7 +106,7 @@ describe('App user flows', () => {
     expect(wrapper.get('footer .footer-tag').text()).toBe('程序 alpha.02 · 线网数据 模拟（2024.01）');
     expect(wrapper.get('#panel-advanced .page-toolbar .date-range').text()).toBe('当前支持：1997-01-01 至 2026-10-31');
     await wrapper.get('#tab-stats').trigger('click'); await flushPromises();
-    expect(wrapper.get('.phase').text()).toBe('开发测试环境');
+    expect(wrapper.get('.phase').text()).toBe('开发测试环境'); expect(wrapper.get('.masthead').text()).not.toContain('仅内部测试');
     const summary = wrapper.get('#panel-stats .data-panel');
     expect(summary.get('h2').text()).toBe('数据快照');
     expect(summary.find('.read-only').exists()).toBe(false);

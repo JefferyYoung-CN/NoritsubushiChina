@@ -400,7 +400,7 @@ onUnmounted(() => { disposed = true; ++requestId; active?.abort(); clearTimeout(
     <header class="masthead">
       <a class="wordmark" href="./"><span class="mark">R</span> RailrecoChina<span class="sr-only"> 首页</span></a>
       <button v-if="cloud.enabled" type="button" class="cloud-entry" @click="openView('backup')">{{ inCloud ? '云端账号' : '本机保存' }}</button>
-      <strong v-if="APP_ENV === 'dev'"><span class="phase">开发测试环境</span> 仅内部测试，不用于外部真实用户</strong>
+      <span v-if="APP_ENV === 'dev'" class="phase">开发测试环境</span>
     </header>
     <nav v-if="state.kind === 'ready'" class="views" aria-label="功能视图">
       <div role="tablist" aria-label="功能视图" @keydown="onTabKey">
