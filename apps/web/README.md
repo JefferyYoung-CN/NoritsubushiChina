@@ -1,6 +1,6 @@
 # Web 前端
 
-用于浏览和搜索交通网络、在地图上绘制路网、在浏览器中记录基础行程与高级行程、计算完成度统计，以及导出/导入备份的 Vue 3 单页应用。记录存储在本地 IndexedDB 中；应用从不写入服务器。
+用于浏览和搜索交通网络、在地图上绘制路网、在浏览器中记录基础行程与高级行程、计算完成度统计，以及导出/导入备份的 Vue 3 单页应用。默认将记录存储在本地 IndexedDB 中；配置 `VITE_API_BASE_URL` 后可启用云端账号模式，通过 API 保存记录、查看统计与导入导出备份。云端模式的开放范围由部署方控制。
 
 应用加载经过校验的应用数据信封（envelope）。在公开仓库中，信封由合成演示数据集构建：`npm run dev` 与 `npm run build` 发布展示数据集 `demo-showcase/`，自动检查沿用 `demo/`；授权数据流水线不在本仓库中。
 
@@ -18,7 +18,7 @@
 npm ci --ignore-scripts
 npm run dev          # 发布展示数据资源，然后在 http://127.0.0.1:5173 启动 Vite
 npm run typecheck    # vue-tsc --noEmit
-npm test             # 应用测试 + Web 测试
+npm test             # 应用测试 + Web 测试 + Worker 网关测试
 npm run build        # 先类型检查，再 vite build
 npm run preview      # 在 http://127.0.0.1:4173 提供现有的 dist
 npm run verify:gates # 类型检查与测试发现的反向探针

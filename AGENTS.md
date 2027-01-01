@@ -4,8 +4,8 @@
 
 ## 仓库范围
 
-- 本仓库是公开前端仓库，包含 Web 应用、共享应用模块和一份合成演示数据集。
-- 绝不要加入授权数据或私有数据、来源受限的快照、凭据、内部文档，也不要加入指向私有工作区的引用。`demo/` 是唯一的示例数据，且为合成数据。
+- 本仓库是公开前端仓库，包含 Web 应用、共享应用模块，以及 `demo/`（测试）和 `demo-showcase/`（展示）两份合成演示数据集。
+- 绝不要加入授权数据或私有数据、来源受限的快照、凭据、内部文档，也不要加入指向私有工作区的引用。示例数据仅放在 `demo/` 与 `demo-showcase/`，均为合成数据。
 - 除非任务明确要求，不要新增依赖、生成目录或构建产物。`apps/web/.generated/`、`apps/web/public/application-input/` 和 `apps/web/dist/` 都是生成内容且被 git 忽略；不要编辑或提交它们。
 
 ## 命令
@@ -19,6 +19,7 @@ npm test
 npm run build
 npm run verify:gates
 npm run demo:generate
+npm run demo:generate:showcase
 ```
 
 `typecheck`、`test` 和 `build` 会先准备演示资源。所有命令都应以 0 退出。检查无法在你的环境中运行时，按「未运行」上报并说明原因；绝不要上报为通过。
@@ -27,7 +28,7 @@ npm run demo:generate
 
 - 数据根由 `NORITSU_DATA_ROOT` 指定（默认 `demo`，相对仓库根解析）。`NORITSU_DEMO_SCENARIO` 选择演示测试使用的场景目录（默认 `demo-reduced`）。
 - `tools/prepare-web-assets.mjs` 只消费预先生成的数据信封（envelope）；发布前必须解码并校验它们。不要让它出现授权数据路径，也不要接入私有导出流水线。
-- `demo/generate.mjs` 是已提交演示文件的唯一来源。改数据集就改脚本再重跑；不要手工编辑生成的 JSON。
+- `demo/generate.mjs` 与 `demo-showcase/generate.mjs` 分别生成测试和展示数据。改数据集就改对应脚本，再运行 `demo:generate` 或 `demo:generate:showcase`；不要手工编辑生成的 JSON。
 - 演示数据必须一眼看出是合成的。不要把真实车站名、线路标识、里程或坐标抄进去。
 
 ## 测试

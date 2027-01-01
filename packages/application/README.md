@@ -6,7 +6,7 @@ Web 应用共用的、可在浏览器中复用的 ES modules。没有任何第�
 
 ## 模块
 
-`package.json` 导出 16 个运行时模块。测试替身、仅浏览器模块和仅 Node 适配器不属于公开导出面；需要时按相对路径导入。
+公开运行时模块以 `package.json` 的 `exports` 为准。测试替身、仅浏览器模块和仅 Node 适配器不属于公开导出面；需要时按相对路径导入。
 
 | 模块 | 类别 | 职责 |
 | --- | --- | --- |
@@ -26,6 +26,8 @@ Web 应用共用的、可在浏览器中复用的 ES modules。没有任何第�
 | `topology-mapping.mjs` | 运行时 | 跨快照记录映射与待处理原因 |
 | `history-snapshots.mjs` | 运行时 | 多快照索引与历史日期选择（浏览器安全） |
 | `image-export.mjs` | 运行时 | 来源限制、统计与固定署名请求（不生成位图） |
+| `coordinate-table.mjs` | 运行时 | 独立 ODbL 坐标表校验、摘要绑定与 WGS-84 坐标合并 |
+| `section-geometry.mjs` | 运行时 | 独立 ODbL 区间线形表校验，仅用于地图绘制 |
 | `fake-storage.mjs` | 测试替身 | 可重置的内存存储端口、提交故障、单写者重开恢复 |
 | `idb-storage.mjs` | 仅浏览器 | IndexedDB 单写者存储端口 |
 | `canvas-image.mjs` | 仅浏览器 | 通过显式绘制导出 Canvas 2D 位图（不截图） |
