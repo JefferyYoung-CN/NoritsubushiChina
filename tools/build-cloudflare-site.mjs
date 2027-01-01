@@ -39,7 +39,7 @@ await build({
     name: 'cloudflare-empty-metadata',
     enforce: 'pre',
     load(id) {
-      if (id === generated + '/input-asset.ts') return 'export const inputAssets = [], vehicleAsset = null;';
+      if (id === generated + '/input-asset.ts') return 'export const inputAssets = [], vehicleAssets = {};';
       if (id === generated + '/reviewed-mapping.ts') return 'export const reviewedMapping = {};';
     },
   }],

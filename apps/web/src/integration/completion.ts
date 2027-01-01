@@ -22,7 +22,7 @@ import { deriveCompletion } from '../../../../packages/application/completion.mj
 import { decodeFacts } from '../../../../packages/application/records.mjs';
 import { mapRecordFacts, PENDING_REASONS } from '../../../../packages/application/topology-mapping.mjs';
 import type { ThroughServicePair } from '../../../../packages/application/topology-mapping.mjs';
-import { day, requireValue } from '../../../../packages/application/validation.mjs';
+import { day, EARLIEST_BUSINESS_DATE, requireValue } from '../../../../packages/application/validation.mjs';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 
 export type PendingReason = (typeof PENDING_REASONS)[number];
@@ -54,7 +54,7 @@ export function computeCompletion(
   reviewed: ReviewedMapping = EMPTY_REVIEWED,
 ): CompletionResult {
   const facts = decodeFacts(input);
-  day(onDate, 'statistics.onDate', '1997-01-01');
+  day(onDate, 'statistics.onDate', EARLIEST_BUSINESS_DATE);
   requireValue(onDate <= network.knowledgeThrough, 'E_SNAPSHOT', 'statistics.snapshot', 'No verified snapshot for statistics date');
   const mapping = mapRecordFacts({ facts, network, onDate, reviewed });
   return deriveCompletion(network, onDate, mapping.mappedFacts, mapping.pending) as CompletionResult;

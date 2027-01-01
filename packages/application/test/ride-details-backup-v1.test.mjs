@@ -198,6 +198,13 @@ test('parseBackupPackageV1 strictly enforces R1-R13 and rejects legacy v5, >64Ki
   await assert.rejects(parseBackupPackageV1(await signed({ formatVersion: 'phase1.user-backup.v5', exportedOn: '2026-11-10', facts: baseFacts })), errorCode('E_FORMAT'));
   const ok = JSON.parse(await incoming(baseFacts));
   const { checksum: _c, ...m } = ok.manifest;
+  const dated = structuredClone(ok.records);
+  dated.advanced[0].occurredOn = '1990-01-01';
+  assert.deepEqual((await parseBackupPackageV1(await incoming(dated))).records, dated);
+  dated.advanced[0].occurredOn = '1989-12-31';
+  await assert.rejects(parseBackupPackageV1(await signedV1(m, dated)), {
+    code: 'E_DATE', path: '$.records.advanced[0].occurredOn',
+  });
   const badRideKey = structuredClone(ok.records);
   badRideKey.advanced[0].rideDetails = { trainOrigin: '北湖枢纽' };
   await assert.rejects(parseBackupPackageV1(await signedV1(m, badRideKey)), errorCode('E_FORMAT'));

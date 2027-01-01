@@ -75,7 +75,7 @@ beforeEach(() => {
   mocks.select.mockReturnValue({ snapshotId: 'snap-2024-01-01' });
   const network = fixtureNetwork();
   mocks.load.mockResolvedValue({ kind: 'ready', data: { network, networks: new Map([[network.snapshotId, network]]),
-    coverage: { earliestCoverageFrom: '1997-01-01', latestCoverageTo: '2030-12-31' } } });
+    coverage: { earliestCoverageFrom: '1990-01-01', latestCoverageTo: '2030-12-31' } } });
 });
 afterEach(() => { for (const wrapper of wrappers.splice(0)) wrapper.unmount(); vi.useRealTimers(); });
 
@@ -84,7 +84,7 @@ describe('App user flows', () => {
     const network = { ...fixtureNetwork(), coordinateTable: { url: 'application-input/coordinates-test.json',
       sha256: 'a'.repeat(64), attribution: '© OpenStreetMap contributors', licenseUrl: 'https://opendatacommons.org/licenses/odbl/1-0/' } };
     mocks.load.mockResolvedValue({ kind: 'ready', data: { network, networks: new Map([[network.snapshotId, network]]),
-      coverage: { earliestCoverageFrom: '1997-01-01', latestCoverageTo: '2030-12-31' } } });
+      coverage: { earliestCoverageFrom: '1990-01-01', latestCoverageTo: '2030-12-31' } } });
     const wrapper = render(); await flushPromises();
     const attribution = wrapper.get('footer .app-attribution');
     expect(attribution.text().replace(/\s+/g, ' ')).toBe('© OpenStreetMap contributors · https://www.openstreetmap.org/copyright');
@@ -104,7 +104,7 @@ describe('App user flows', () => {
     expect(wrapper.find('#adv-origin').attributes('disabled')).toBeUndefined();
     expect(wrapper.find('.browser, .envelope-notice, .source-badge, .eyebrow, .source-label, .status-dot, .page-lead').exists()).toBe(false);
     expect(wrapper.get('footer .footer-tag').text()).toBe('程序 alpha.02 · 线网数据 模拟（2024.01）');
-    expect(wrapper.get('#panel-advanced .page-toolbar .date-range').text()).toBe('当前支持：1997-01-01 至 2026-10-31');
+    expect(wrapper.get('#panel-advanced .page-toolbar .date-range').text()).toBe('当前支持：1990-01-01 至 2026-10-31');
     await wrapper.get('#tab-stats').trigger('click'); await flushPromises();
     expect(wrapper.get('.phase').text()).toBe('开发测试环境'); expect(wrapper.get('.masthead').text()).not.toContain('仅内部测试');
     const summary = wrapper.get('#panel-stats .data-panel');
@@ -128,7 +128,7 @@ describe('App user flows', () => {
     // 今天超出已加载覆盖窗口时夹到窗口上界，而不是回去取快照检查日。
     const network = fixtureNetwork();
     mocks.load.mockResolvedValue({ kind: 'ready', data: { network, networks: new Map([[network.snapshotId, network]]),
-      coverage: { earliestCoverageFrom: '1997-01-01', latestCoverageTo: '2026-10-30' } } });
+      coverage: { earliestCoverageFrom: '1990-01-01', latestCoverageTo: '2026-10-30' } } });
     vi.setSystemTime(new Date(2027, 4, 1, 12, 0, 0));
     const clamped = render(); await flushPromises();
     expect((clamped.get('#advanced-page-date').element as HTMLInputElement).value).toBe('2026-10-30');
@@ -141,7 +141,7 @@ describe('App user flows', () => {
     await field.setValue('0002-10-30'); await flushPromises();
     expect(input().value).toBe('0002-10-30');
     expect(mocks.select).not.toHaveBeenCalledWith('0002-10-30');
-    expect(mocks.select).not.toHaveBeenLastCalledWith('1997-01-01');
+    expect(mocks.select).not.toHaveBeenLastCalledWith('1990-01-01');
     await field.trigger('blur'); await flushPromises();
     expect(input().value).toBe('2026-10-30');
   });
@@ -173,7 +173,7 @@ describe('App user flows', () => {
     const historical = { ...initial, snapshotId: 'historical-2023', snapshotAsOf: '2023-01-01' };
     mocks.load.mockResolvedValue({ kind: 'ready', data: { network: initial,
       networks: new Map([[initial.snapshotId, initial], [historical.snapshotId, historical]]),
-      coverage: { earliestCoverageFrom: '1997-01-01', latestCoverageTo: '2030-12-31' } } });
+      coverage: { earliestCoverageFrom: '1990-01-01', latestCoverageTo: '2030-12-31' } } });
     mocks.select.mockImplementation((date: string) => {
       if (date === '2022-01-01') throw new Error('No verified coverage');
       return { snapshotId: date < '2024-01-01' ? historical.snapshotId : initial.snapshotId };

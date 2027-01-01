@@ -1,4 +1,4 @@
-import { active, day, freeze, requireValue } from './validation.mjs';
+import { active, day, EARLIEST_BUSINESS_DATE, freeze, requireValue } from './validation.mjs';
 import { foldedLoop, matchFoldedInterval } from './folded-loop.mjs';
 import { serviceAlignment } from './service-alignment.mjs';
 import { serviceCycle } from './simple-cycle.mjs';
@@ -281,7 +281,7 @@ function resolveRoute(network, request, onDate, index) {
 
 /** 映射入口已校验日历日期和每段乘车状态，这里只核对已存径路，不构建展示视图。 */
 export function validateRecordPath(network, request, index) {
-  requireValue(request.onDate >= '1997-01-01', 'E_DATE', 'request.onDate', 'Date precedes verified business range');
+  requireValue(request.onDate >= EARLIEST_BUSINESS_DATE, 'E_DATE', 'request.onDate', 'Date precedes verified business range');
   resolveRoute(network, request, request.onDate, index);
 }
 
@@ -289,7 +289,7 @@ export function validateRecordPath(network, request, index) {
  * 日期视图的唯一构建入口：把「物理线路或运营服务 + 起终点」解析成当日的录入/统计视图。
  *
  * 调用契约（已知限制）：
- * - request.onDate 必须在 1997-01-01 与 network.knowledgeThrough 之间，否则抛 E_DATE。
+ * - request.onDate 必须在 EARLIEST_BUSINESS_DATE 与 network.knowledgeThrough 之间，否则抛 E_DATE。
  * - physicalLineId 与 serviceLineId 互斥；物理线路分支要求 serviceLineId === null，给了
  *   sectionIds 时必须是该线当日唯一径路的完整有序序列，否则抛 E_PATH。
  * - 物理线路分支另外要求有序区间属于同一条当日运营服务的连续一段，否则抛
@@ -311,7 +311,7 @@ export function validateRecordPath(network, request, index) {
  */
 export function buildDateView(network, request) {
   requireValue(request && typeof request === 'object', 'E_PATH', 'request', 'Path request is required');
-  const onDate = day(request.onDate, 'request.onDate', '1997-01-01');
+  const onDate = day(request.onDate, 'request.onDate', EARLIEST_BUSINESS_DATE);
   const route = resolveRoute(network, request, onDate);
   const normalSections = route.filter(row => sectionStatus(row, network, onDate).status !== 'retired');
   const retiredSections = route.filter(row => sectionStatus(row, network, onDate).status === 'retired');

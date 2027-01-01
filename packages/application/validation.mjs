@@ -1,3 +1,5 @@
+export const EARLIEST_BUSINESS_DATE = '1990-01-01';
+
 export class BoundaryError extends Error {
   constructor(code, path, message) {
     super(message);

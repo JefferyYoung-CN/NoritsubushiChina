@@ -24,7 +24,7 @@ const props = defineProps<{
   onDate: string;
   services: readonly ServiceCandidate[];
   pending: readonly PendingItem[];
-  saved?: { recordId: string; message: string; occurredOn?: string } | null;
+  saved?: { recordId: string; message: string; cityId?: string | null; occurredOn?: string } | null;
   saveError?: string;
   vehicleFeedback?: { ok: boolean; message: string } | null;
   disabled?: boolean;

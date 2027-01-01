@@ -2,6 +2,7 @@ import type { CompletionResult } from '../../../../packages/application/completi
 import { sectionStatus } from '../../../../packages/application/date-view.mjs';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 import { active } from '../../../../packages/application/validation.mjs';
+import { mapCityRanges } from './city-ranges';
 import { stationNameAt } from './scene';
 import { buildStationLabels } from './station-label';
 import { validLineColor } from './styles';
@@ -15,7 +16,9 @@ const modes = [
 
 export type CompletionMapLayer = 'overall' | 'advanced' | 'basic';
 export type CompletionMapScope = {
-  readonly layer: CompletionMapLayer; readonly cityId: 'all' | string;
+  /** null 表示尚未手动选择范围，'all' 表示明确查看全部城市。 */
+  readonly cityId: string | null;
+  readonly layer: CompletionMapLayer;
   readonly mode: 'all' | OperatorCategory; readonly includeRetired: boolean;
 };
 export type MapCompletionSummary = {
@@ -73,12 +76,13 @@ export function buildCompletionMapData(input: CompletionMapInput) {
       // 已声明永久关闭的区间允许越过 until；普通历史替换段不能因此成为废线。
       && (section.until === null || onDate < section.until || status === 'retired')
       && (scope.includeRetired || status !== 'retired'));
-  const citiesOf = (section: TransitNetwork['sections'][number]) =>
-    [stationById.get(section.fromStationId)?.cityId, stationById.get(section.toStationId)?.cityId]
-      .filter((id): id is string => id !== undefined);
-  const cityOptions = Object.freeze([...new Set(eligible.flatMap(({ section }) => citiesOf(section)))].sort()
-    .map(id => Object.freeze({ id, name: cityName(id) })));
-  const inCity = eligible.filter(({ section }) => scope.cityId === 'all' || citiesOf(section).includes(scope.cityId));
+  const { cityId, members, cityOptions } = mapCityRanges(eligible.map(row => row.section),
+    stationById, cityName, scope.cityId, derived);
+  const inCity = eligible.filter(({ section }) => cityId === 'all'
+    || [section.fromStationId, section.toStationId].some(id => {
+      const station = stationById.get(id);
+      return station && members.has(station.cityId);
+    }));
   const bySection = indexSectionModes(network, onDate);
   const cityModes = new Set<OperatorCategory>();
   const visible: typeof inCity = [];
@@ -122,5 +126,5 @@ export function buildCompletionMapData(input: CompletionMapInput) {
     trackSectionCount: sections.filter(row => row.coordinates !== null).length,
   });
   return Object.freeze({ stations: Object.freeze(stations), sections: Object.freeze(sections),
-    summary, cityOptions, modeOptions });
+    summary, cityId, cityOptions, modeOptions });
 }

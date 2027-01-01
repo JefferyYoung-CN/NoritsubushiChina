@@ -90,6 +90,7 @@ export interface RecordSummary {
   readonly id: string;
   readonly layer: RecordLayer;
   readonly onDate: string;
+  readonly cityId: string | null;
   readonly endpoints: string;
   readonly lineNames: readonly string[];
   readonly note: string;
@@ -133,6 +134,21 @@ function advancedDetails(network: TransitNetwork, record: RecordSummaryInput): A
   return { mileageMetres, viaStations };
 }
 
+/** Prefer the operating city's library, including cross-city services such as GFL. */
+export function resolveRecordCityId(network: TransitNetwork,
+  record: Pick<RecordSummaryInput, 'serviceLineIds' | 'fromStationId' | 'toStationId'>): string | null {
+  for (const serviceId of record.serviceLineIds ?? []) {
+    const service = network.services.find(row => row.id === serviceId);
+    const cityId = network.operators.find(row => row.id === service?.operatorId)?.cityId;
+    if (cityId?.trim()) return cityId;
+  }
+  for (const stationId of [record.fromStationId, record.toStationId]) {
+    const cityId = network.stations.find(row => row.id === stationId)?.cityId;
+    if (cityId?.trim()) return cityId;
+  }
+  return null;
+}
+
 export function summarizeRecords(
   facts: { readonly basic: readonly RecordSummaryInput[]; readonly advanced: readonly RecordSummaryInput[] },
   network: TransitNetwork,
@@ -148,6 +164,7 @@ export function summarizeRecords(
       id: record.id,
       layer,
       onDate: record.occurredOn,
+      cityId: resolveRecordCityId(network, record),
       endpoints: `${stationName(record.fromStationId, layer, record.occurredOn)} → ${stationName(record.toStationId, layer, record.occurredOn)}`,
       lineNames: record.physicalLineId
         ? [physicalNames.get(record.physicalLineId) ?? (layer === 'advanced' ? '未知线路' : record.physicalLineId)]

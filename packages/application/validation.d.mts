@@ -1,4 +1,5 @@
 import type { Period } from './reader.mjs';
+export const EARLIEST_BUSINESS_DATE: '1990-01-01';
 export class BoundaryError extends Error { readonly code: string; readonly path: string; constructor(code: string, path: string, message: string); }
 export function requireValue(condition: unknown, code: string, path: string, message: string): asserts condition;
 export function object(value: unknown, path: string): Record<string, unknown>;

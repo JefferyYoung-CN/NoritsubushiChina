@@ -16,7 +16,7 @@ test('线网版本一行展示，模拟包不显示正式版本，不展示内�
   expect(wrapper.text()).not.toContain('内部快照标识');
   expect(wrapper.text()).not.toContain(overview.snapshotId);
   await wrapper.setProps({ overview: { ...overview, sourceKind: 'real-internal-test', snapshotId: 'test-real' } });
-  expect(metadata()).toMatchObject({ 线网数据版本: '2026.12.02' });
+  expect(metadata()).toMatchObject({ 线网数据版本: '2027.01.01' });
   expect(wrapper.text()).not.toContain('test-real');
   expect(wrapper.find('.note').exists()).toBe(false);
   await wrapper.setProps({ overview: { ...overview, stationCount: 0 } });

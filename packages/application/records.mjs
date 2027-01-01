@@ -1,4 +1,4 @@
-import { array, day, fields, independent, requireValue, text, unique } from './validation.mjs';
+import { array, day, EARLIEST_BUSINESS_DATE, fields, independent, requireValue, text, unique } from './validation.mjs';
 import { isDateView, networkForDateView } from './date-view.mjs';
 import { indexSectionMappings, stationInsertions } from './station-insertion.mjs';
 import { mapRecordFacts } from './topology-mapping.mjs';
@@ -80,7 +80,7 @@ export function decodeRecord(value, path = 'record', layer = null) {
   const advanced = layer === 'advanced';
   fields(value, ['id', 'occurredOn', 'networkSnapshotId', 'fromStationId', 'toStationId', 'serviceLineIds', 'sectionIds', 'note', 'vehicle'],
     ['physicalLineId', 'vehicleDetails', 'vehicleRef', 'rideDetails'], path);
-  const record = { id: text(value.id, `${path}.id`), occurredOn: day(value.occurredOn, `${path}.occurredOn`, '1997-01-01'),
+  const record = { id: text(value.id, `${path}.id`), occurredOn: day(value.occurredOn, `${path}.occurredOn`, EARLIEST_BUSINESS_DATE),
     networkSnapshotId: text(value.networkSnapshotId, `${path}.networkSnapshotId`),
     fromStationId: text(value.fromStationId, `${path}.fromStationId`), toStationId: text(value.toStationId, `${path}.toStationId`),
     serviceLineIds: array(value.serviceLineIds, `${path}.serviceLineIds`, 100).map(id => text(id, `${path}.serviceLineIds`)),

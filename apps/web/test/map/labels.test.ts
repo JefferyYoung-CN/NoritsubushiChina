@@ -7,9 +7,31 @@ import {
   estimateTextWidth,
   placeLabels,
 } from '../../src/map/label-placement';
-import { makeStation, makeNetwork } from './fixtures';
+import { makeStation, makeNetwork, makeSection } from './fixtures';
 
 describe('站名消歧', () => {
+  it('同城同运营方的同名站先按服务线路集合消歧，再回退管理编号', () => {
+    const base = makeNetwork();
+    const network = makeNetwork({
+      stations: [
+        makeStation('s1', '中央', 'A', 30, 120), makeStation('s2', '中央', 'B', 30.1, 120),
+        makeStation('s3', '甲终点', 'C', 30, 120.1), makeStation('s4', '乙终点', 'D', 30.1, 120.1),
+      ],
+      lines: [
+        { ...base.lines[0]!, id: 'l1', name: '甲线' },
+        { ...base.lines[0]!, id: 'l2', name: '乙线' },
+      ],
+      sections: [makeSection('sec1', 'l1', 's1', 's3'), makeSection('sec2', 'l2', 's2', 's4')],
+      memberships: [
+        { serviceId: 'sv1', sectionId: 'sec1', sequence: 1, from: '1900-01-01', until: null },
+        { serviceId: 'sv1', sectionId: 'sec2', sequence: 2, from: '1900-01-01', until: null },
+      ],
+    });
+    const labels = buildStationLabels(network);
+    expect(labels.get('s1')).toBe('中央（甲线）');
+    expect(labels.get('s2')).toBe('中央（乙线）');
+  });
+
   it('同名但为拆分站时按各自目标身份加管理编号，不合并', () => {
     const network = makeNetwork({
       stations: [

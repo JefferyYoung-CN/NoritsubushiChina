@@ -3,6 +3,7 @@ import {
   MERCATOR_MAX_LATITUDE,
   clampLatitude,
   createProjection,
+  maximumMapZoom,
   normalizeLongitude,
   project,
   unproject,
@@ -13,6 +14,26 @@ const TOKYO = { latitude: 35.681236, longitude: 139.767125 };
 const SHINJUKU = { latitude: 35.690921, longitude: 139.700258 };
 const YOKOHAMA = { latitude: 35.443674, longitude: 139.637158 };
 const VIEWPORT = { width: 640, height: 400, padding: 24 };
+
+describe('动态缩放上限', () => {
+  it('单城及都市圈保留 12 倍，跨区域逐步放宽至 64 倍', () => {
+    const zoomFor = (latitude: number) => maximumMapZoom(createProjection([
+      { latitude: 23, longitude: 113 }, { latitude, longitude: 113.5 },
+    ], VIEWPORT)!);
+    expect(zoomFor(23.8)).toBe(12);
+    expect(zoomFor(28)).toBeGreaterThan(12);
+    expect(zoomFor(28)).toBeLessThan(64);
+    expect(zoomFor(40)).toBe(64);
+    expect(zoomFor(70)).toBe(64);
+  });
+
+  it('单点与跨日期变更线的小范围保持 12 倍', () => {
+    expect(maximumMapZoom(createProjection([TOKYO], VIEWPORT)!)).toBe(12);
+    expect(maximumMapZoom(createProjection([
+      { latitude: 10, longitude: 179.8 }, { latitude: 10.1, longitude: -179.8 },
+    ], VIEWPORT)!)).toBe(12);
+  });
+});
 
 function expectClose(actual: number, expected: number, tolerance = 1e-6): void {
   expect(Math.abs(actual - expected)).toBeLessThanOrEqual(tolerance);

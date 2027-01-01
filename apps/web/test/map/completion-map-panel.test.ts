@@ -20,6 +20,21 @@ const network = makeNetwork({
   policies: { noMileageSections: [], closures: [{ lineId: 'l2', closedOn: '2023-01-01' }], suspensions: [] },
 });
 const advanced = [{ sectionId: 'hidden-section-a', firstCompletedOn: '2024-01-01' }];
+// 合成坐标刻意拉开站距，让全景和单城都能直接开启车站图层。
+const twoMetros = makeNetwork({
+  cities: [{ id: '010', name: '北京' }, { id: '0316', name: '廊坊' },
+    { id: '020', name: '广州' }, { id: '0757', name: '佛山' }],
+  stations: [
+    makeStation('b1', '动物园', 'B1', 40, 116, '010'),
+    makeStation('b2', '北站', 'B2', 40, 116.5, '010'),
+    makeStation('l', '东站', 'L', 40, 117, '0316'),
+    makeStation('g1', '动物园', 'G1', 23, 113.5, '020'),
+    makeStation('g2', '南站', 'G2', 23, 113, '020'),
+    makeStation('f', '西站', 'F', 23, 112.5, '0757'),
+  ],
+  sections: [makeSection('bj', 'l1', 'b1', 'b2'), makeSection('bl', 'l1', 'b2', 'l'),
+    makeSection('gz', 'l1', 'g1', 'g2'), makeSection('gf', 'l1', 'g2', 'f')],
+});
 const derived: CompletionResult = { advanced, basic: [], overall: advanced,
   stations: [{ stationId: 'hidden-station-0', firstCompletedOn: '2024-01-01' }], pending: [], contributions: [],
   statistics: buildStatistics(network, ['hidden-section-a'], ['hidden-station-0'], '2024-04-01') };
@@ -51,6 +66,72 @@ function mockUrls() {
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.unstubAllGlobals(); });
 
 describe('完乘地图主面板', () => {
+  it('两地无记录时默认首个都市圈，单城与全景按当前可见站点消歧', async () => {
+    const wrapper = setup({ network: twoMetros, derived: { ...derived, advanced: [], overall: [], stations: [] } });
+    const range = wrapper.get<HTMLSelectElement>('#map-city');
+    expect(range.findAll('option').map(row => row.text())).toEqual([
+      '全部城市', '北京·廊坊', '广州·佛山', '北京', '广州', '廊坊', '佛山',
+    ]);
+    expect(range.element.selectedOptions[0].text).toBe('北京·廊坊');
+    expect(wrapper.findAll('.transit-map__section')).toHaveLength(2);
+    await range.setValue('010');
+    await wrapper.get('#map-stations').setValue(true);
+    const label = (id: string) => wrapper.get(`.map-station[data-station-id="${id}"]`).attributes('aria-label');
+    expect(label('b1')).toBe('动物园');
+    await range.setValue('all');
+    expect(label('b1')).toBe('动物园（北京）');
+    expect(label('g1')).toBe('动物园（广州）');
+    expect(wrapper.findAll('.transit-map__section')).toHaveLength(4);
+    await range.setValue('0316');
+    expect(wrapper.findAll('.transit-map__section').map(row => row.attributes('data-section-id'))).toEqual(['bl']);
+  });
+  it('跨市直连和相邻城市距离都能独立成组', async () => {
+    const network = makeNetwork({
+      cities: twoMetros.cities,
+      // 北侧重心相距超过 150 km，南侧两城各有线路但不直连。
+      stations: [...twoMetros.stations.map(row => row.id === 'l' ? { ...row, longitude: 119 } : row),
+        makeStation('f2', '西南站', 'F2', 22.8, 112.5, '0757')],
+      sections: [...twoMetros.sections.slice(0, 3), makeSection('fs', 'l1', 'f', 'f2')],
+    });
+    const wrapper = setup({ network, derived: null });
+    const range = wrapper.get<HTMLSelectElement>('#map-city');
+    expect(range.element.selectedOptions[0].text).toBe('北京·廊坊');
+    const south = Array.from(range.element.options).find(option => option.text === '广州·佛山')!;
+    await range.setValue(south.value);
+    expect(wrapper.findAll('.transit-map__section').map(row => row.attributes('data-section-id'))).toEqual(['gz', 'fs']);
+  });
+  it('统计就绪后按乘车次数选范围，手选全部城市后重算不覆盖，海报与所选范围一致', async () => {
+    mockUrls();
+    const exportPng = vi.fn<typeof exportCompletionMapPng>().mockResolvedValue(result);
+    const wrapper = setup({ network: twoMetros, derived: null, exportPng });
+    const range = wrapper.get<HTMLSelectElement>('#map-city');
+    expect(range.element.selectedOptions[0].text).toBe('北京·廊坊');
+    const completed = ['bj', 'bl', 'gf'].map(sectionId => ({ sectionId, firstCompletedOn: '2024-01-01' }));
+    const rides = { ...derived, overall: completed, advanced: completed, stations: [], contributions: [
+      { recordId: 'r1', sectionIds: ['bj', 'bl'] }, { recordId: 'r2', sectionIds: ['gf'] },
+      { recordId: 'r3', sectionIds: ['gf'] },
+    ] };
+    await wrapper.setProps({ derived: rides });
+    expect(range.element.selectedOptions[0].text).toBe('广州·佛山');
+    expect(wrapper.findAll('.map-summary dd')[1].text()).toBe('1 / 2');
+    await wrapper.get('.map-export-button').trigger('click');
+    await flushPromises();
+    expect(exportPng.mock.calls[0][0].scopeLabel).toBe('总体 · 广州·佛山 · 全部制式');
+    expect(exportPng.mock.calls[0][0].sections.map(row => row.id)).toEqual(['gz', 'gf']);
+    await range.setValue('all');
+    await wrapper.setProps({ derived: null });
+    await wrapper.setProps({ derived: rides });
+    expect(range.element.value).toBe('all');
+    expect(wrapper.findAll('.map-summary dd')[1].text()).toBe('3 / 4');
+  });
+  it('仅有补录时按已乘区间选都市圈，单都市圈仍默认全部城市', () => {
+    const basic = [{ sectionId: 'gf', firstCompletedOn: '2024-01-01' }];
+    const wrapper = setup({ network: twoMetros, derived: { ...derived, basic, overall: basic, advanced: [], stations: [] } });
+    expect(wrapper.get<HTMLSelectElement>('#map-city').element.selectedOptions[0].text).toBe('广州·佛山');
+    const local = setup({ network: { ...twoMetros, sections: twoMetros.sections.slice(2) } });
+    expect(local.get<HTMLSelectElement>('#map-city').element.value).toBe('all');
+    expect(local.findAll('#map-city option').map(row => row.text())).toEqual(['全部城市', '广州', '佛山']);
+  });
   it('显示三项摘要、不渲染车站并切换补录口径、传递独立日期', async () => {
     const wrapper = setup();
     const summary = wrapper.get('.map-summary');

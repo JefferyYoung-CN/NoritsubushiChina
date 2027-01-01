@@ -60,6 +60,7 @@ const editing = ref<{
   layer: RecordLayer;
   id: string;
   occurredOn: string;
+  cityId: string | null;
   note: string;
   vehicle: string;
   vehicleDetails: VehicleDetails;
@@ -80,6 +81,7 @@ async function startEdit(record: RecordSummary): Promise<void> {
     layer: record.layer,
     id: record.id,
     occurredOn: record.onDate,
+    cityId: record.cityId,
     note: record.note,
     vehicle: record.vehicle,
     vehicleRef: record.vehicleRef && { ...record.vehicleRef },
@@ -288,7 +290,7 @@ async function confirmDelete(): Promise<void> {
           <template v-if="record.layer === 'advanced'">
             <p v-if="record.vehicle" class="record-note">原车辆信息：{{ record.vehicle }}</p>
             <p v-if="hasVehicleDetails(record.vehicleDetails)" class="record-note">车型：{{ record.vehicleDetails!.model || '未填写' }} · 车号：{{ record.vehicleDetails!.number || '未填写' }} · 编成号：{{ record.vehicleDetails!.formation || '未填写' }}</p>
-            <VehicleAssociation v-if="record.vehicleRef" lazy :vehicle-ref="record.vehicleRef" :occurred-on="record.onDate" />
+            <VehicleAssociation v-if="record.vehicleRef" lazy :vehicle-ref="record.vehicleRef" :city-id="record.cityId" :occurred-on="record.onDate" />
           </template>
         </div>
         <div class="record-actions">
@@ -324,7 +326,7 @@ async function confirmDelete(): Promise<void> {
               @update:fare-bad-input="val => { editing!.fareBadInput = val; clearEditingErrors(); }"
             >
               <template #vehicle>
-                <VehicleFields v-model="editing.vehicleDetails" v-model:vehicle-ref="editing.vehicleRef" :occurred-on="editing.occurredOn" :disabled="busy" @update:model-value="clearEditingErrors" />
+                <VehicleFields v-model="editing.vehicleDetails" v-model:vehicle-ref="editing.vehicleRef" :occurred-on="editing.occurredOn" :city-id="editing.cityId" :disabled="busy" @update:model-value="clearEditingErrors" />
               </template>
             </RideDetailsFields>
             <div class="edit-actions">

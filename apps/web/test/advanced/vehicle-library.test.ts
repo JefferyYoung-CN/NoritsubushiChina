@@ -1,3 +1,4 @@
+import { ref } from 'vue';
 import { webcrypto } from 'node:crypto';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { decodeVehicleLibrary } from '../../../../packages/application/vehicle-library.mjs';
@@ -13,7 +14,8 @@ const fixture = JSON.stringify({
   models: [{ id: 'model', name: 'X1型', manufacturer: '示例厂', trains: [train, changed] }],
 });
 const asset = vi.hoisted(() => ({ url: 'test.json', sha256: '' }));
-vi.mock('../../.generated/input-asset', () => ({ vehicleAsset: asset }));
+const beijingAsset = vi.hoisted(() => ({ url: 'beijing.json', sha256: '' }));
+vi.mock('../../.generated/input-asset', () => ({ vehicleAssets: { '020': asset, '010': beijingAsset } }));
 beforeEach(async () => {
   vi.stubGlobal('crypto', webcrypto);
   asset.sha256 = await sha256(fixture);
@@ -69,7 +71,7 @@ test('拒绝校验失败、非法日期、重叠身份和未知字段', async ()
 test('按需读取，多个视图共享请求，校验失败可以重试', async () => {
   const request = vi.fn().mockResolvedValueOnce(new Response('invalid')).mockResolvedValueOnce(new Response(fixture));
   vi.stubGlobal('fetch', request);
-  const first = useVehicleLibrary(), second = useVehicleLibrary();
+  const first = useVehicleLibrary('020'), second = useVehicleLibrary('020');
   expect(request).not.toHaveBeenCalled();
   await Promise.all([first.load(), second.load()]);
   expect(request).toHaveBeenCalledTimes(1);
@@ -79,4 +81,37 @@ test('按需读取，多个视图共享请求，校验失败可以重试', async
   expect(first.library.value?.city).toBe('示例');
   await first.load();
   expect(request).toHaveBeenCalledTimes(2);
+});
+
+
+test('city libraries load lazily and remain isolated when car numbers collide', async () => {
+  const raw = JSON.stringify({ ...JSON.parse(fixture), city: 'Beijing',
+    models: [{ ...JSON.parse(fixture).models[0], name: 'Beijing X1' }] });
+  beijingAsset.sha256 = await sha256(raw);
+  vi.resetModules();
+  const { useVehicleLibrary } = await import('../../src/advanced/useVehicleLibrary');
+  const request = vi.fn((url: string) => Promise.resolve(new Response(url.endsWith('beijing.json') ? raw : fixture)));
+  vi.stubGlobal('fetch', request);
+  const city = ref<string | null>('020');
+  const view = useVehicleLibrary(city);
+  await view.load();
+  request.mockClear();
+  const guangzhou = view.library.value;
+  expect(guangzhou?.suggest('2023-01-01', 'number', 'B021')[0].model).toBe(JSON.parse(fixture).models[0].name);
+  city.value = '010';
+  expect(view.available.value).toBe(true);
+  expect(view.library.value).toBeNull();
+  expect(request).not.toHaveBeenCalled();
+  await view.load();
+  expect(request.mock.calls[0][0]).toBe('/beijing.json');
+  expect(view.library.value?.suggest('2023-01-01', 'number', 'B021')[0].model).toBe('Beijing X1');
+  city.value = '0757';
+  expect(view.available.value).toBe(false);
+  expect(view.library.value).toBeNull();
+  await view.load();
+  city.value = null;
+  expect(view.available.value).toBe(false);
+  city.value = '020';
+  expect(view.library.value).toBe(guangzhou);
+  expect(request).toHaveBeenCalledTimes(1);
 });

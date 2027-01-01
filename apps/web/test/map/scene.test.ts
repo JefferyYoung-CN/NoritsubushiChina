@@ -65,6 +65,21 @@ describe('禁用态：缺坐标或没有站点', () => {
 });
 
 describe('可渲染场景', () => {
+  it('同名消歧仅针对参与当前视图渲染的站点', () => {
+    const network = makeNetwork({
+      cities: [{ id: 'c1', name: '甲城' }, { id: 'c2', name: '乙城' }],
+      stations: [
+        makeStation('s1', '中央', 'A', 30, 120, 'c1'),
+        makeStation('s2', '中央', 'B', 45, 125, 'c2'),
+      ],
+    });
+    const stations = deriveStations(network, BASE.onDate);
+    const singleCity = readyScene({ network, ...BASE, stations: stations.filter(station => station.id === 's1') });
+    expect(singleCity.stations.map(station => station.label)).toEqual(['中央']);
+    const allCities = readyScene({ network, ...BASE });
+    expect(allCities.stations.map(station => station.label)).toEqual(['中央（甲城）', '中央（乙城）']);
+  });
+
   it('两站一线：站点、区间与标签都落在画布内', () => {
     const scene = readyScene({ network: twoStationNetwork(), ...BASE });
     expect(scene.stations.map(station => station.id)).toEqual(['s1', 's2']);

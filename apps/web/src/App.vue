@@ -19,7 +19,7 @@ import type { StatisticsData, StatisticsScope } from './stats/statistics';
 import type { RecordMetadata, RideDetails, VehicleDetails, VehicleRef } from '../../../packages/application/records.mjs';
 import { buildSupplementPatch, hasVehicleDetails } from './advanced/ride-details';
 import type { LastSave } from './records/save-plan';
-import type { RecordLayer } from './records/record-commands';
+import { resolveRecordCityId, type RecordLayer } from './records/record-commands';
 import { useBackupActions } from './integration/backup-actions';
 import OverviewPanel from './integration/OverviewPanel.vue';
 import SnapshotSummary from './integration/SnapshotSummary.vue';
@@ -60,7 +60,7 @@ const status = ref('');
 const busy = ref(false);
 const savedRecordId = ref('');
 const lastSave = ref<LastSave | null>(null);
-const advancedSaved = ref<{ recordId: string; message: string; occurredOn: string } | null>(null);
+const advancedSaved = ref<{ recordId: string; message: string; occurredOn: string; cityId: string | null } | null>(null);
 const advancedError = ref('');
 const vehicleFeedback = ref<{ ok: boolean; message: string } | null>(null);
 let savedVehicleOnPrompt = false;
@@ -379,7 +379,7 @@ async function onAdvancedSave(payload: unknown): Promise<void> {
     if (result.saved && result.recordId) {
       advancedSaved.value = {
         recordId: result.recordId,
-        occurredOn: savedDate,
+        occurredOn: savedDate, cityId: isAdvancedRecordInput(payload) ? resolveRecordCityId(current, payload) : null,
         message: result.recalculated
           ? '本次乘车已保存。' : '本次乘车已保存；统计暂未更新，请在「统计」页查看并重试。',
       };

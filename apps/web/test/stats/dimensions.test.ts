@@ -84,8 +84,8 @@ describe('运营商和运营线路的物理区间集合', () => {
 
   test('开通前日期无任何分组；空线网也不伪造零值行', () => {
     const network = dimensionNetwork();
-    expect(buildDimensionStatistics(network, dimensionCompletion(network, '1997-01-01', [], [])))
-      .toEqual({ network, onDate: '1997-01-01', snapshotId: network.snapshotId, operators: [], lines: [], physicalLines: [], grouped: { operators: [], lines: [], physicalLines: [] } });
+    expect(buildDimensionStatistics(network, dimensionCompletion(network, '1990-01-01', [], [])))
+      .toEqual({ network, onDate: '1990-01-01', snapshotId: network.snapshotId, operators: [], lines: [], physicalLines: [], grouped: { operators: [], lines: [], physicalLines: [] } });
     const empty = { ...network, services: [], memberships: [], sections: [] };
     expect(buildDimensionStatistics(empty, dimensionCompletion(empty)).lines).toEqual([]);
   });

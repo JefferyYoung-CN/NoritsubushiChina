@@ -5,6 +5,7 @@
  * 这里不碰 DOM、不读写存储。
  */
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
+import { EARLIEST_BUSINESS_DATE } from '../../../../packages/application/validation.mjs';
 
 export type ActiveView = 'records' | 'saved' | 'stats' | 'map' | 'backup' | 'advanced';
 
@@ -28,7 +29,7 @@ export const VIEWS: readonly ViewEntry[] = Object.freeze([
   Object.freeze({ id: 'backup' as const, label: '数据管理', needs: 'workspace' as const }),
 ]);
 
-export const EARLIEST_DATE = '1997-01-01';
+export const EARLIEST_DATE = EARLIEST_BUSINESS_DATE;
 
 export function isActiveView(value: unknown): value is ActiveView {
   return typeof value === 'string' && VIEWS.some(view => view.id === value);
@@ -81,7 +82,7 @@ export function viewAvailability(
 }
 
 /**
- * 日期边界：不早于 1997-01-01，不晚于快照的业务知识截止日。
+ * 日期边界：不早于最早业务日期，不晚于快照的业务知识截止日。
  * 越界时夹到边界并给出说明，绝不让统计去猜未来数据。
  */
 export function clampDate(onDate: string, network: Pick<TransitNetwork, 'knowledgeThrough'> | null): string {
@@ -170,7 +171,7 @@ export function localToday(now: Date = new Date()): string {
 }
 
 /**
- * 网络就绪后的默认业务日期：浏览器本地「今天」，夹到 1997-01-01 与快照知识截止日之间。
+ * 网络就绪后的默认业务日期：浏览器本地「今天」，夹到最早业务日期与快照知识截止日之间。
  * 不取 snapshotAsOf：那只是快照检查日，用户默认要看的是今天的记录与统计。
  * today 只用于测试注入，省略时读本地时钟。
  */

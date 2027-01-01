@@ -6,7 +6,7 @@ import { resolveVehicle, searchVehicles } from '../../src/advanced/vehicle-pilot
 import type { VehicleChoice } from '../../src/advanced/useVehicleLibrary';
 
 const version = 'a'.repeat(64);
-vi.mock('../../src/transit-pilot', () => ({ getVehicleVersion: () => 'a'.repeat(64) }));
+vi.mock('../../src/transit-pilot', () => ({ getVehicleVersion: (cityId?: string | null) => cityId === '020' ? 'a'.repeat(64) : cityId === '010' ? 'b'.repeat(64) : null }));
 const local = vi.hoisted(() => ({ load: vi.fn() }));
 vi.mock('../../src/advanced/useVehicleLibrary', async () => {
   const { shallowRef, ref } = await import('vue');
@@ -28,7 +28,7 @@ test('历史关联滚动到可视区后查询，卸载清理观察器', async ()
   });
   request.mockImplementation(() => Promise.resolve(response({ version, item: choice })));
   for (let index = 0; index < 3; index++) wrappers.push(mount(VehicleAssociation,
-    { props: { vehicleRef: choice.ref, occurredOn: '2025-01-01', lazy: true } }));
+    { props: { vehicleRef: choice.ref, cityId: '020', occurredOn: '2025-01-01', lazy: true } }));
   await flushPromises();
   expect(request).not.toHaveBeenCalled();
   observers[0]!.callback([{ isIntersecting: false }]);
@@ -48,13 +48,13 @@ test('历史关联滚动到可视区后查询，卸载清理观察器', async ()
 test('无观察器的历史条目及编辑表单立即读取关联', async () => {
   vi.stubGlobal('IntersectionObserver', undefined);
   request.mockImplementation(() => Promise.resolve(response({ version, item: choice })));
-  wrappers.push(mount(VehicleAssociation, { props: { vehicleRef: choice.ref, occurredOn: '2025-01-01', lazy: true } }));
-  wrappers.push(mount(VehicleAssociation, { props: { vehicleRef: choice.ref, occurredOn: '2025-01-01' } }));
+  wrappers.push(mount(VehicleAssociation, { props: { vehicleRef: choice.ref, cityId: '020', occurredOn: '2025-01-01', lazy: true } }));
+  wrappers.push(mount(VehicleAssociation, { props: { vehicleRef: choice.ref, cityId: '020', occurredOn: '2025-01-01' } }));
   await flushPromises();
   expect(request).toHaveBeenCalledTimes(2);
 });
 function fields(props: Record<string, unknown> = {}) {
-  const wrapper = mount(VehicleFields, { props: { modelValue: details, occurredOn: '2025-01-01', ...props } });
+  const wrapper = mount(VehicleFields, { props: { modelValue: details, cityId: '020', occurredOn: '2025-01-01', ...props } });
   wrappers.push(wrapper);
   return wrapper;
 }
@@ -135,7 +135,7 @@ test('车辆关联按乘车日回查，日期变化保留 ID，失败可重试',
   request.mockResolvedValueOnce(response({ version, item: choice }))
     .mockRejectedValueOnce(new Error('offline'))
     .mockResolvedValueOnce(response({ version, item: { ...choice, number: 'EX101' } }));
-  const wrapper = mount(VehicleAssociation, { props: { vehicleRef: choice.ref, occurredOn: '2021-01-01' } });
+  const wrapper = mount(VehicleAssociation, { props: { vehicleRef: choice.ref, cityId: '020', occurredOn: '2021-01-01' } });
   wrappers.push(wrapper);
   await flushPromises();
   expect(wrapper.text()).toContain('EX001');
@@ -175,4 +175,30 @@ test('拒绝超量候选、无身份候选和与已存引用不符的解析结�
   await expect(searchVehicles(input, signal)).rejects.toThrow();
   await expect(searchVehicles(input, signal)).rejects.toThrow();
   await expect(resolveVehicle({ version, date: input.date, ref: choice.ref }, signal)).rejects.toThrow();
+});
+
+
+test('switching cities cancels old searches and missing libraries preserve the saved reference', async () => {
+  let finishOld!: (value: Response) => void;
+  request.mockImplementationOnce(() => new Promise<Response>(resolve => { finishOld = resolve; }))
+    .mockResolvedValueOnce(response({ version: 'b'.repeat(64), items: [{ ...choice, model: 'Beijing' }], truncated: false }));
+  const wrapper = fields();
+  await wrapper.get('input[id$="-number"]').trigger('focus');
+  await debounce();
+  const oldSignal = request.mock.calls[0][1].signal as AbortSignal;
+  await wrapper.setProps({ cityId: '010' });
+  expect(oldSignal.aborted).toBe(true);
+  await debounce();
+  expect(JSON.parse(request.mock.calls[1][1].body).version).toBe('b'.repeat(64));
+  expect(wrapper.get('[role="option"]').text()).toContain('Beijing');
+  finishOld(response(results()));
+  await flushPromises();
+  expect(wrapper.get('[role="option"]').text()).toContain('Beijing');
+  await wrapper.setProps({ cityId: '0757', vehicleRef: choice.ref });
+  await flushPromises();
+  expect(wrapper.find('[role="combobox"]').exists()).toBe(false);
+  expect(wrapper.findAll('.vehicle-grid input')).toHaveLength(3);
+  expect(wrapper.findComponent(VehicleAssociation).props('vehicleRef')).toEqual(choice.ref);
+  expect(wrapper.emitted('update:vehicleRef')).toBeUndefined();
+  expect(request).toHaveBeenCalledTimes(2);
 });

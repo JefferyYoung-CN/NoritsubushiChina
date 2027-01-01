@@ -13,7 +13,7 @@ import {
   STATION_RING,
 } from './styles';
 import type { MapSectionInput, MapStationInput } from './types';
-import type { ProjectionKind } from './projection';
+import { maximumMapZoom, type ProjectionKind } from './projection';
 import { useMapGestures } from './useMapGestures';
 import { canShowStations, mapScaleCompensation, type StationVisibility } from './station-density';
 
@@ -120,6 +120,7 @@ const view = computed(() => {
 });
 
 const scale = ref(1);
+const maxZoom = computed(() => scene.value.available ? maximumMapZoom(scene.value.frame) : 12);
 const labelScale = computed(() => scale.value <= 1.2 ? 1 : Math.round(scale.value * 2) / 2);
 const tx = ref(0);
 const ty = ref(0);
@@ -134,7 +135,7 @@ const geometrySource = computed(() => isOsm.value
 const sectionPaths = computed(() => buildSectionPaths(view.value.sections, geometry.value.trackCount));
 function zoom(factor: number, x = props.width / 2, y = props.height / 2): void {
   if (![factor, x, y, scale.value, tx.value, ty.value].every(Number.isFinite) || factor <= 0 || scale.value <= 0) return;
-  const next = Math.min(12, Math.max(1, scale.value * factor));
+  const next = Math.min(maxZoom.value, Math.max(1, scale.value * factor));
   const ratio = next / scale.value;
   const nextX = x - (x - tx.value) * ratio, nextY = y - (y - ty.value) * ratio;
   if (![next, nextX, nextY].every(Number.isFinite)) return;
@@ -145,6 +146,7 @@ function zoom(factor: number, x = props.width / 2, y = props.height / 2): void {
 function reset(): void { scale.value = 1; tx.value = 0; ty.value = 0; }
 // 只在区间身份集合改变时复位，完成状态更新及重排保留用户视口。
 watch(() => JSON.stringify(props.sections?.map(section => section.id).sort() ?? null), reset);
+watch(maxZoom, maximum => { if (scale.value > maximum) zoom(maximum / scale.value); });
 
 // 视口按平移和缩放后的圆心裁剪。海报只参考未变换的整个投影，不受当前视口影响。
 function inViewport({ point }: SceneStation): boolean {
@@ -339,7 +341,7 @@ function stationAriaLabel(station: { label: string; selected: boolean; highlight
           </g>
         </svg>
         <div class="transit-map__controls" role="group" aria-label="地图缩放控制">
-          <button type="button" :disabled="scale >= 12" @click="zoom(1.5)">放大</button>
+          <button type="button" :disabled="scale >= maxZoom" @click="zoom(1.5)">放大</button>
           <button type="button" :disabled="scale <= 1" @click="zoom(1 / 1.5)">缩小</button>
           <button type="button" @click="reset">复位</button>
         </div>

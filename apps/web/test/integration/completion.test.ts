@@ -77,7 +77,8 @@ describe('computeCompletion', () => {
   });
 
   test('pending 不抛 E_SNAPSHOT：未来日期之外仍按知识截止与日期下限拒绝', () => {
-    expect(codeOf(() => computeCompletion(facts([fact()]), network, '1996-12-31'))).toBe('E_DATE');
+    expect(computeCompletion(facts([fact()]), network, '1990-01-01').statistics.onDate).toBe('1990-01-01');
+    expect(codeOf(() => computeCompletion(facts([fact()]), network, '1989-12-31'))).toBe('E_DATE');
     expect(codeOf(() => computeCompletion(facts([fact()]), network, '2031-01-01'))).toBe('E_SNAPSHOT');
     expect(codeOf(() => computeCompletion(facts([fact()]), network, '2024-02-30'))).toBe('E_DATE');
   });

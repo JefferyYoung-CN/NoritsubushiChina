@@ -1,3 +1,4 @@
+import { shallowRef } from 'vue';
 import { createSnapshotIndex, type SnapshotDescriptor } from '../../../packages/application/history-snapshots.mjs';
 import { normalizeThroughPair, type ThroughServicePair } from '../../../packages/application/topology-mapping.mjs';
 import { array, day, fields, freeze, object, parseJson, requireValue, sha256, text, unique }
@@ -9,8 +10,9 @@ export const isTransitPilot = import.meta.env.VITE_TRANSIT_PILOT === '1';
 const root = '/internal/transit/';
 const cacheName = 'noritsubushi-transit-pilot-v1';
 const names = /^application-input\/(?:envelope|reduced|(?:reduced-)?(?:coordinates|section-geometry))-([0-9a-f]{64})\.json$/;
-let vehicleVersion: string | null = null;
-export const getVehicleVersion = () => vehicleVersion;
+const vehicleVersions = shallowRef<Readonly<Record<string, string>>>({});
+export const getVehicleVersion = (cityId?: string | null): string | null =>
+  cityId && Object.hasOwn(vehicleVersions.value, cityId) ? vehicleVersions.value[cityId]! : null;
 
 export function assetHref(url: string): string {
   return (isTransitPilot ? root : import.meta.env.BASE_URL) + url.replace(/^\/+/, '');
@@ -91,8 +93,10 @@ export async function loadPilotCatalog(signal: AbortSignal) {
   }
   signal.throwIfAborted();
   const catalog = object(payload, 'catalog');
-  if (catalog.schemaVersion !== 'transit-pilot.v1' || typeof catalog.vehicleVersion !== 'string' ||
-      !/^[a-f0-9]{64}$/.test(catalog.vehicleVersion)) throw failure('E_SCHEMA', '基础数据目录格式错误。');
+  const versions = object(catalog.vehicleVersions, 'vehicleVersions');
+  if (catalog.schemaVersion !== 'transit-pilot.v1' || !Object.keys(versions).length ||
+      Object.entries(versions).some(([cityId, version]) => !cityId.trim() || typeof version !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(version))) throw failure('E_SCHEMA', '基础数据目录格式错误。');
   const rows = array(catalog.assets, 'assets', 1000);
   const assets = requireAssets(resolveAssetManifest(rows)).map((entry, i) => {
     const url = entry.url.startsWith(root) ? entry.url.slice(root.length) : entry.url;
@@ -101,7 +105,7 @@ export async function loadPilotCatalog(signal: AbortSignal) {
   });
   const windows = readWindows(catalog.windows, assets);
   const reviewedMapping = catalog.reviewedMapping === undefined ? undefined : readMapping(catalog.reviewedMapping);
-  vehicleVersion = catalog.vehicleVersion;
+  vehicleVersions.value = Object.freeze({ ...versions }) as Readonly<Record<string, string>>;
   return Object.freeze({ assets: Object.freeze(assets), windows, reviewedMapping });
 }
 

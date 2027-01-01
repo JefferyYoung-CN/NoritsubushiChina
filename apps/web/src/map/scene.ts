@@ -199,7 +199,8 @@ export function buildMapScene(input: BuildSceneInput): MapScene {
 
   const nameOverrides = new Map<string, string>();
   for (const station of stations) if (station.name) nameOverrides.set(station.id, station.name);
-  const labels = buildStationLabels(network, nameOverrides);
+  // 视图外同名站不参与碰撞，仍保留全网服务与区间以解析可见站的归属。
+  const labels = buildStationLabels({ ...network, stations: network.stations.filter(station => stationIds.has(station.id)) }, nameOverrides);
 
   const highlightSectionIds = new Set(input.highlightSectionIds ?? []);
   const stationById = new Map(stations.map((station, index) => [station.id, { station, point: project(frame, coordinates[index]) }]));

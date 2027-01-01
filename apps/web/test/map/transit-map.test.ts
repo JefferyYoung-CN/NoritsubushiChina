@@ -42,6 +42,30 @@ function pointerMap(toLocal = (x: number, y: number) => ({ x, y })) {
 }
 
 describe('双指地图手势', () => {
+  it('跨区域视图可用按钮与滚轮放大到 64 倍，收窄投影后恢复 12 倍上限', async () => {
+    const map = pointerMap();
+    await map.wrapper.setProps({ network: twoStationNetwork({ latitudesLongitudes: [[23, 113], [40, 116]] }) });
+    const zoomIn = map.wrapper.get('button');
+    for (let index = 0; index < 9; index++) await zoomIn.trigger('click');
+    expect(map.transform()[2]).toBeGreaterThan(12);
+    const svg = map.wrapper.get('svg').element;
+    svg.dispatchEvent(new WheelEvent('wheel', { cancelable: true, deltaY: -5000, clientX: 100, clientY: 100 }));
+    await map.wrapper.vm.$nextTick();
+    expect(map.transform()[2]).toBe(64);
+    expect(zoomIn.attributes('disabled')).toBeDefined();
+    await map.wrapper.setProps({ network: twoStationNetwork() });
+    expect(map.transform()[2]).toBe(12);
+    expect(zoomIn.attributes('disabled')).toBeDefined();
+  });
+
+  it('跨区域视图双指缩放同样遵守 64 倍上限', async () => {
+    const map = pointerMap();
+    await map.wrapper.setProps({ network: twoStationNetwork({ latitudesLongitudes: [[23, 113], [40, 116]] }) });
+    await map.pinch();
+    await map.pointer('pointermove', 2, 10000, 100);
+    expect(map.transform()[2]).toBe(64);
+  });
+
   it('双指拉开放大并保持两指中点对应的地图位置', async () => {
     const map = pointerMap();
     await map.pinch();

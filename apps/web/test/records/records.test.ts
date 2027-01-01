@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 import { buildStationLabels, searchNetwork } from '../../src/records/labels';
-import { draftProblems, summarizeRecords } from '../../src/records/record-commands';
+import { draftProblems, resolveRecordCityId, summarizeRecords } from '../../src/records/record-commands';
 
 function network(): TransitNetwork {
   return {
@@ -106,4 +106,32 @@ describe('记录草稿与列表摘要', () => {
     expect(fallback.map(row => row.endpoints)).toEqual(['同名站 → 同名站', '同名站 → 同名站']);
     expect(fallback[1]?.details?.viaStations).toEqual(['示例站']);
   });
+});
+
+
+test('record city follows its operator before station cities, then falls back to endpoints', () => {
+  const fixture = network();
+  const crossCity: TransitNetwork = { ...fixture,
+    operators: [
+      { id: 'guangzhoumetro', cityId: '020', name: 'Guangzhou' },
+      { id: 'foshan', cityId: '0757', name: 'Foshan' },
+      { id: 'beijing', cityId: '010', name: 'Beijing' },
+      { id: 'unknown', cityId: null, name: 'Unknown' },
+    ],
+    services: [
+      { id: 'GFL', operatorId: 'guangzhoumetro', name: 'GFL', from: '2000-01-01', until: null, directions: [] },
+      { id: 'FS2', operatorId: 'foshan', name: 'FS2', from: '2000-01-01', until: null, directions: [] },
+      { id: 'BJ1', operatorId: 'beijing', name: 'BJ1', from: '2000-01-01', until: null, directions: [] },
+      { id: 'unknown', operatorId: 'unknown', name: 'Unknown', from: '2000-01-01', until: null, directions: [] },
+    ],
+    stations: fixture.stations.map(station => ({ ...station, cityId: '0757' })),
+  };
+  const record = { fromStationId: 's1', toStationId: 's2' };
+  expect(resolveRecordCityId(crossCity, { ...record, serviceLineIds: ['GFL'] })).toBe('020');
+  expect(resolveRecordCityId(crossCity, { ...record, serviceLineIds: ['FS2'] })).toBe('0757');
+  expect(resolveRecordCityId(crossCity, { ...record, serviceLineIds: ['BJ1'] })).toBe('010');
+  expect(resolveRecordCityId(crossCity, { ...record, serviceLineIds: ['unknown', 'BJ1', 'GFL'] })).toBe('010');
+  expect(resolveRecordCityId(crossCity, record)).toBe('0757');
+  expect(resolveRecordCityId(crossCity, { fromStationId: 'missing', toStationId: 's2' })).toBe('0757');
+  expect(resolveRecordCityId(crossCity, { fromStationId: 'missing', toStationId: 'missing' })).toBeNull();
 });

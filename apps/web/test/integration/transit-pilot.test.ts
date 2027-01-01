@@ -18,7 +18,7 @@ const window = { snapshotId, snapshotAsOf: '2024-06-01', knowledgeThrough: '2030
   coverageFrom: '2024-06-01', coverageTo: '2030-12-31' };
 const mapping = { snapshots: ['prior'], stationSplits: [{ retiredStationId: 'old', targetStationIds: ['new'] }],
   throughServicePairs: [['A', 'B'], { services: ['B', 'C'], validFrom: '2024-01-01', validTo: null }] };
-const catalog = () => ({ schemaVersion: 'transit-pilot.v1', assets: [asset], vehicleVersion: 'c'.repeat(64),
+const catalog = () => ({ schemaVersion: 'transit-pilot.v1', assets: [asset], vehicleVersions: { '020': 'c'.repeat(64), '010': 'b'.repeat(64) },
   windows: [window], reviewedMapping: { [snapshotId]: mapping } });
 const signal = () => new AbortController().signal;
 const text = '{"synthetic":true}';
@@ -69,7 +69,10 @@ test('ordinary demo loads its generated manifest and mapping without contacting 
 test('directory accepts relative paths and independently versioned vehicles', async () => {
   request.mockResolvedValue(json(catalog()));
   expect((await loadPilotCatalog(signal())).assets).toEqual([asset]);
-  expect(getVehicleVersion()).toBe('c'.repeat(64));
+  expect(getVehicleVersion('020')).toBe('c'.repeat(64));
+  expect(getVehicleVersion('010')).toBe('b'.repeat(64));
+  expect(getVehicleVersion('0757')).toBeNull();
+  expect(getVehicleVersion()).toBeNull();
   expect(request.mock.calls[0]![1]).toMatchObject({ credentials: 'omit', cache: 'no-store', redirect: 'error' });
 });
 
@@ -98,7 +101,8 @@ test('catalogue rejects invalid mapping provenance and unknown fields', async ()
 test('invalid assets, windows and mapping cannot use legacy fallbacks', async () => {
   vi.stubEnv('VITE_TRANSIT_WINDOWS', JSON.stringify([window]));
   for (const patch of [
-    { vehicleVersion: 'invalid' }, { assets: [] }, { assets: asset },
+    ...[{}, { '': 'c'.repeat(64) }, { ' ': 'c'.repeat(64) }, { '020': 'invalid' },
+      { '020': 'C'.repeat(64) }, null, []].map(vehicleVersions => ({ vehicleVersions })), { assets: [] }, { assets: asset },
     ...[{ url: '../' + asset.url }, { url: asset.url + '?x' }, { sha256: 'd'.repeat(64) },
       { sha256: sha256.toUpperCase() }, { snapshotId: ' ' }, { sourceKind: 'unknown' }]
       .map(row => ({ assets: [{ ...asset, ...row }] })),

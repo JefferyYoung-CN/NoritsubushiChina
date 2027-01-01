@@ -1,7 +1,7 @@
 import { buildStatistics } from '../../../../packages/application/completion.mjs';
 import type { CompletionResult } from '../../../../packages/application/completion.mjs';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
-import { active, day, requireValue } from '../../../../packages/application/validation.mjs';
+import { active, day, EARLIEST_BUSINESS_DATE, requireValue } from '../../../../packages/application/validation.mjs';
 import { closureForSection, statisticalSections, serviceDateForSection } from '../../../../packages/application/date-view.mjs';
 import type { DimensionStatistics, StatisticsGroup, StationCounts } from './statistics';
 
@@ -16,7 +16,7 @@ function stationCounts(sections: readonly Section[], completed: ReadonlySet<stri
 /** 分组只改变区间集合；里程降级、停运和废线计算继续由现有应用模块负责。 */
 export function buildDimensionStatistics(network: TransitNetwork, result: DimensionCompletion): DimensionStatistics {
   const { onDate, snapshotId } = result.statistics;
-  day(onDate, 'statistics.onDate', '1997-01-01');
+  day(onDate, 'statistics.onDate', EARLIEST_BUSINESS_DATE);
   requireValue(network.snapshotId === snapshotId, 'E_SNAPSHOT', 'statistics.snapshotId', 'Statistics snapshot does not match network');
   requireValue(onDate <= network.knowledgeThrough, 'E_SNAPSHOT', 'statistics.onDate', 'No verified snapshot for statistics date');
   const sections = statisticalSections(network, onDate);

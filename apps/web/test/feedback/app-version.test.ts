@@ -3,7 +3,7 @@ import { APP_VERSION, DATA_VERSION, formatDataVersion } from '../../src/feedback
 
 test('真实线网和回归子集共用发布版本，独立于快照检查日', () => {
   expect(APP_VERSION).toBe('alpha.02');
-  expect(DATA_VERSION).toBe('2026.12.02');
+  expect(DATA_VERSION).toBe('2027.01.01');
   expect(formatDataVersion('real-internal-test', '2026-10-27')).toBe(DATA_VERSION);
   expect(formatDataVersion('real-regression')).toBe(DATA_VERSION);
 });

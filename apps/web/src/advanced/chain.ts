@@ -15,7 +15,7 @@ import { buildDateView, mileage, passengerAvailable, sectionStatus } from '../..
 import { serviceCycle } from '../../../../packages/application/simple-cycle.mjs';
 import { normalizeThroughPair, throughPairActive } from '../../../../packages/application/topology-mapping.mjs';
 import type { ThroughServicePair } from '../../../../packages/application/topology-mapping.mjs';
-import { active, day } from '../../../../packages/application/validation.mjs';
+import { active, day, EARLIEST_BUSINESS_DATE } from '../../../../packages/application/validation.mjs';
 import type { DateView } from '../../../../packages/application/date-view.mjs';
 import type { RunDirection } from '../../../../packages/application/direction-plan.mjs';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
@@ -154,7 +154,7 @@ export function serviceName(network: TransitNetwork, serviceId: string): Service
 
 function checkedDate(network: TransitNetwork, onDate: string): void {
   try {
-    day(onDate, 'advanced.onDate', '1997-01-01');
+    day(onDate, 'advanced.onDate', EARLIEST_BUSINESS_DATE);
   } catch {
     throw new ChainError('E_DATE', `日期不可用：${onDate}`);
   }

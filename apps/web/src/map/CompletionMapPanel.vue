@@ -21,10 +21,14 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ changeDate: [date: string]; recalculate: [] }>();
 const scope = reactive<{ -readonly [K in keyof CompletionMapScope]: CompletionMapScope[K] }>({
-  layer: 'overall', cityId: 'all', mode: 'all', includeRetired: true,
+  layer: 'overall', cityId: null, mode: 'all', includeRetired: true,
 });
 const completionReady = computed(() => !props.snapshotError && props.calculation.kind === 'ready' && props.derived !== null);
 const data = computed(() => buildCompletionMapData({ ...props, scope, completionReady: completionReady.value }));
+const cityId = computed({
+  get: () => data.value.cityId,
+  set: (id: string) => { scope.cityId = id; },
+});
 // 缩小或平移到拥挤区域时只收起图层，保留用户在本次浏览中的选择。
 const wantsStations = ref(false);
 const stationVisibility = ref<StationVisibility>({ viewport: 'empty', fullMapClear: false });
@@ -69,7 +73,7 @@ async function exportPoster() {
     const result = await (props.exportPng ?? exportCompletionMapPng)({
       network: props.network, onDate: props.onDate,
       showStations: wantsStations.value && stationVisibility.value.fullMapClear,
-      scopeLabel: [layerNames[scope.layer], data.value.cityOptions.find(row => row.id === scope.cityId)?.name ?? '全部城市',
+      scopeLabel: [layerNames[scope.layer], data.value.cityOptions.find(row => row.id === cityId.value)?.name ?? '全部城市',
         data.value.modeOptions.find(row => row.id === scope.mode)?.name ?? '全部制式'].join(' · '),
       includeRetired: scope.includeRetired, stations: data.value.stations, sections: data.value.sections,
       sectionGeometry: props.sectionGeometry, summary: data.value.summary, preset: preset.value,
@@ -97,8 +101,8 @@ onUnmounted(() => { disposed = true; closePreview(); });
           <option v-for="(label, value) in layerNames" :key="value" :value="value">{{ label }}</option>
         </select>
       </label>
-      <label class="filter-field" for="map-city"><span>城市</span>
-        <select id="map-city" v-model="scope.cityId">
+      <label class="filter-field" for="map-city"><span>地图范围</span>
+        <select id="map-city" v-model="cityId">
           <option value="all">全部城市</option>
           <option v-for="city in data.cityOptions" :key="city.id" :value="city.id">{{ city.name }}</option>
         </select>

@@ -2,7 +2,7 @@
  * 视图切换、可用性与日期边界。
  *
  * App.vue 只做协调：六个视图、键盘左右切换（含回绕）、缺网络/缺工作区/缺日期的
- * 禁用条件、以及 1997-01-01～知识截止日的硬边界都在这里验证。
+ * 禁用条件、以及 1990-01-01～知识截止日的硬边界都在这里验证。
  */
 import { describe, expect, test } from 'vitest';
 import {
@@ -97,8 +97,8 @@ describe('日期边界', () => {
     expect(dateBounds({ min: EARLIEST_DATE, max: '2030-12-31' }, '2030-12-31').max).toBe('2030-12-31');
   });
 
-  test('clampDate 夹到 1997-01-01 与知识截止日，非法格式落到截止日', () => {
-    expect(clampDate('1996-12-31', K)).toBe(EARLIEST_DATE);
+  test('clampDate 夹到 1990-01-01 与知识截止日，非法格式落到截止日', () => {
+    expect(clampDate('1989-12-31', K)).toBe(EARLIEST_DATE);
     expect(clampDate('2031-01-01', K)).toBe('2030-12-31');
     expect(clampDate('2024-06-10', K)).toBe('2024-06-10');
     expect(clampDate('2024-2-3', K)).toBe('2030-12-31');
@@ -110,13 +110,13 @@ describe('日期边界', () => {
     expect(shiftDate('2024-06-10', -1, K)).toBe('2024-06-09');
     expect(shiftDate('2024-06-10', 30, K)).toBe('2024-07-10');
     expect(shiftDate('2030-12-31', 1, K)).toBe('2030-12-31');
-    expect(shiftDate('1997-01-01', -1, K)).toBe(EARLIEST_DATE);
+    expect(shiftDate('1990-01-01', -1, K)).toBe(EARLIEST_DATE);
   });
 
   test('dateBounds 以覆盖窗口为上下界', () => {
-    const window = { min: '1997-01-01', max: '2026-10-30' } as const;
-    expect(dateBounds(window, '1997-01-01')).toEqual({
-      min: EARLIEST_DATE, max: '2026-10-30', onDate: '1997-01-01', atMin: true, atMax: false,
+    const window = { min: '1990-01-01', max: '2026-10-30' } as const;
+    expect(dateBounds(window, '1990-01-01')).toEqual({
+      min: EARLIEST_DATE, max: '2026-10-30', onDate: '1990-01-01', atMin: true, atMax: false,
     });
     expect(dateBounds(window, '2031-01-01')).toEqual({
       min: EARLIEST_DATE, max: '2026-10-30', onDate: '2026-10-30', atMin: false, atMax: true,
@@ -126,10 +126,10 @@ describe('日期边界', () => {
     });
   });
 
-  test('defaultDate 取本地“今天”并夹到 1997-01-01..知识截止日，不再取快照检查日', () => {
+  test('defaultDate 取本地“今天”并夹到 1990-01-01..知识截止日，不再取快照检查日', () => {
     const network = { knowledgeThrough: '2030-12-31' } as const;
     expect(defaultDate(network, '2025-06-02')).toBe('2025-06-02');
-    expect(defaultDate(network, '1996-12-31')).toBe(EARLIEST_DATE);
+    expect(defaultDate(network, '1989-12-31')).toBe(EARLIEST_DATE);
     expect(defaultDate(network, '2031-01-01')).toBe('2030-12-31');
     // 非法格式不由输入框承载，直接落可达上界，不猜未来日期。
     expect(defaultDate(network, '2024-2-3')).toBe('2030-12-31');
@@ -143,9 +143,9 @@ describe('日期边界', () => {
 });
 
 describe('覆盖窗口与日期夹取', () => {
-  test('coverageWindow 取两包并集，并抬到 1997-01-01 下限', () => {
-    expect(coverageWindow({ earliestCoverageFrom: '1997-01-01', latestCoverageTo: '2026-10-30' }))
-      .toEqual({ min: '1997-01-01', max: '2026-10-30' });
+  test('coverageWindow 取两包并集，并抬到 1990-01-01 下限', () => {
+    expect(coverageWindow({ earliestCoverageFrom: '1990-01-01', latestCoverageTo: '2026-10-30' }))
+      .toEqual({ min: '1990-01-01', max: '2026-10-30' });
     expect(coverageWindow({ earliestCoverageFrom: '1980-01-01', latestCoverageTo: '2026-10-30' })?.min)
       .toBe(EARLIEST_DATE);
     expect(coverageWindow(null)).toBeNull();

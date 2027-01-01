@@ -6,7 +6,7 @@ import VehicleAssociation from './VehicleAssociation.vue';
 import type { VehicleChoice } from './useVehicleLibrary';
 import { useVehicleLookup } from './useVehicleLookup';
 
-const props = defineProps<{ modelValue: VehicleDetails; vehicleRef?: VehicleRef; occurredOn?: string; disabled?: boolean }>();
+const props = defineProps<{ modelValue: VehicleDetails; cityId?: string | null; vehicleRef?: VehicleRef; occurredOn?: string; disabled?: boolean }>();
 const emit = defineEmits<{
   'update:modelValue': [value: VehicleDetails];
   'update:vehicleRef': [value: VehicleRef];
@@ -24,7 +24,7 @@ watch([count, () => props.vehicleRef?.matchStatus], ([filled, status]) => {
 const query = ref('');
 const activeField = ref<Field | null>(null);
 const { available, pilot, state, load, selected, choices, truncated } = useVehicleLookup({
-  date: () => props.occurredOn ?? '', reference: () => props.vehicleRef, field: activeField, query,
+  cityId: () => props.cityId, date: () => props.occurredOn ?? '', reference: () => props.vehicleRef, field: activeField, query,
 });
 const emptyOptions = [] as const;
 const id = useId();
@@ -60,7 +60,7 @@ function update(key: Field, value: string): void {
 function open(key: Field): void {
   if (props.disabled) return;
   activeField.value = key;
-  if (available && !pilot) void load();
+  if (available.value && !pilot) void load();
 }
 function dismiss(): void {
   if (!props.disabled) emit('update:vehicleRef', { matchStatus: 'dismissed', modelId: null, trainId: null, carId: null });
@@ -93,13 +93,13 @@ const emptyText = computed(() => !props.occurredOn ? '请先确定乘车日期�
             @input="update(field.key, ($event.target as HTMLInputElement).value)" /></label>
         </template>
       </div>
-      <p v-if="activeField && state === 'loading'" role="status">正在加载车辆库…</p>
-      <p v-if="activeField && truncated" role="status">已显示前 20 个候选，请继续输入缩小范围。</p>
-      <div v-if="activeField && state === 'error'" class="load-error">
+      <p v-if="available && activeField && state === 'loading'" role="status">正在加载车辆库…</p>
+      <p v-if="available && activeField && truncated" role="status">已显示前 20 个候选，请继续输入缩小范围。</p>
+      <div v-if="available && activeField && state === 'error'" class="load-error">
         <p role="alert">车辆库加载失败，已填写的信息会保留。</p>
         <button type="button" :disabled="disabled" @click="load">重试车辆库加载</button>
       </div>
-      <VehicleAssociation v-if="vehicleRef" :vehicle-ref="vehicleRef" :occurred-on="occurredOn ?? ''" />
+      <VehicleAssociation v-if="vehicleRef" :vehicle-ref="vehicleRef" :city-id="cityId" :occurred-on="occurredOn ?? ''" />
       <button v-if="vehicleRef?.matchStatus === 'matched'" type="button" :disabled="disabled" @click="dismiss">解除车辆关联</button>
     </fieldset>
   </details>

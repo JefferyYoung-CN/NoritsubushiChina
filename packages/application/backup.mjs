@@ -1,4 +1,4 @@
-import { BoundaryError, canonical, day, fields, independent, requireValue, sha256, text } from './validation.mjs';
+import { BoundaryError, canonical, day, EARLIEST_BUSINESS_DATE, fields, independent, requireValue, sha256, text } from './validation.mjs';
 import { decodeFacts, decodeRecord, FARE_CURRENCIES, MAX_RECORDS_PER_LAYER, RIDE_DETAIL_KEYS } from './records.mjs';
 
 export const BACKUP_VERSION = 'backup-package.v1';
@@ -104,7 +104,7 @@ function validateV1Record(row, path, layer) {
   expectFieldWhitelist(row, RECORD_REQUIRED, RECORD_OPTIONAL, path);
   text(row.id, `${path}.id`, 128);
   requireValue(RECORD_ID.test(row.id), 'E_FORMAT', `${path}.id`, 'Record id must match [A-Za-z0-9_-]{1,128}');
-  day(row.occurredOn, `${path}.occurredOn`, '1997-01-01');
+  day(row.occurredOn, `${path}.occurredOn`, EARLIEST_BUSINESS_DATE);
   text(row.networkSnapshotId, `${path}.networkSnapshotId`);
   text(row.fromStationId, `${path}.fromStationId`);
   text(row.toStationId, `${path}.toStationId`);

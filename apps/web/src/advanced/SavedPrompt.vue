@@ -14,7 +14,7 @@ import {
 } from './ride-details';
 
 const props = defineProps<{
-  saved: { recordId: string; message: string; occurredOn?: string };
+  saved: { recordId: string; message: string; cityId?: string | null; occurredOn?: string };
   occurredOn?: string;
   disabled?: boolean;
   feedback?: { ok: boolean; message: string } | null;
@@ -124,7 +124,7 @@ async function submit(): Promise<void> {
         @update:fare-bad-input="val => { fareBadInput = val; clearValidation(); }"
       >
         <template #vehicle>
-          <VehicleFields v-model="details" v-model:vehicle-ref="vehicleRef" :occurred-on="effectiveOccurredOn" :disabled="disabled" @update:model-value="clearValidation" />
+          <VehicleFields v-model="details" v-model:vehicle-ref="vehicleRef" :occurred-on="effectiveOccurredOn" :city-id="saved.cityId" :disabled="disabled" @update:model-value="clearValidation" />
         </template>
       </RideDetailsFields>
       <div class="form-actions">

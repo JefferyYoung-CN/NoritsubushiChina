@@ -5,8 +5,8 @@ import type { TransitNetwork } from '../../../../packages/application/reader.mjs
  *
  * 规则：以规范化站名为组，初始只显示站名；某字段只有当它能拆分“当前仍冲突”的
  * 车站时，才追加到该组所有标签；能全部区分后停止。字段顺序 city → operator →
- * mode → service_line_set → station_code。读取层没有 mode 字段，现有数据也没有
- * 只靠线路集合才能区分的同名站，因此实现按 city → operator → station_code 回退，
+ * mode → service_line_set → station_code。读取层没有 mode 字段，因此实现按
+ * city → operator → service_line_set → station_code 回退，
  * 管理编号在读取层唯一，是文档规定的最后安全回退。
  *
  * 拆分站在读取层已经是独立 station_id，这里按目标身份各自生成标签，
@@ -18,9 +18,10 @@ export interface StationLabelContext {
   readonly code: string;
   readonly city: string | null;
   readonly operators: readonly string[];
+  readonly lines: readonly string[];
 }
 
-const compareText = (left: string, right: string): number => (left < right ? -1 : left > right ? 1 : 0);
+const compareText = (left: string, right: string): number => left.localeCompare(right);
 
 /** 名称规范化只用于分组发现同名冲突，不改变展示文本。 */
 export function normalizeStationName(name: string): string {
@@ -42,12 +43,17 @@ const LABEL_FIELDS: readonly LabelField[] = [
     key: 'operator',
     value: station => (station.operators.length === 0 ? null : [...station.operators].sort(compareText).join('、')),
   },
+  {
+    key: 'lines',
+    value: station => (station.lines.length === 0 ? null : [...station.lines].sort(compareText).join('、')),
+  },
   { key: 'code', value: station => station.code },
 ];
 
-/** 从网络里补出站点所属运营商名：站 → 端点区间 → 服务 → 运营商。 */
-function operatorsByStation(network: TransitNetwork): ReadonlyMap<string, readonly string[]> {
+/** 从服务成员区间补出站点的运营方与线路名，与记录页的 service_line_set 口径一致。 */
+function affiliationsByStation(network: TransitNetwork): ReadonlyMap<string, { operators: readonly string[]; lines: readonly string[] }> {
   const operatorNameById = new Map(network.operators.map(operator => [operator.id, operator.name]));
+  const lineNameById = new Map(network.lines.map(line => [line.id, line.name]));
   const operatorNameByService = new Map<string, string | null>();
   for (const service of network.services) {
     operatorNameByService.set(service.id, operatorNameById.get(service.operatorId) ?? null);
@@ -58,9 +64,11 @@ function operatorsByStation(network: TransitNetwork): ReadonlyMap<string, readon
     serviceIdsBySection.set(membership.sectionId, existing ? [...existing, membership.serviceId] : [membership.serviceId]);
   }
   const names = new Map<string, Set<string>>();
+  const lines = new Map<string, Set<string>>();
   for (const section of network.sections) {
     const operators = new Set<string>();
-    for (const serviceId of serviceIdsBySection.get(section.id) ?? []) {
+    const serviceIds = serviceIdsBySection.get(section.id) ?? [];
+    for (const serviceId of serviceIds) {
       const name = operatorNameByService.get(serviceId);
       if (name) operators.add(name);
     }
@@ -69,10 +77,16 @@ function operatorsByStation(network: TransitNetwork): ReadonlyMap<string, readon
       const target = existing ?? new Set<string>();
       operators.forEach(name => target.add(name));
       names.set(stationId, target);
+      const stationLines = lines.get(stationId) ?? new Set<string>();
+      const lineName = lineNameById.get(section.lineId);
+      if (serviceIds.length > 0 && lineName) stationLines.add(lineName);
+      lines.set(stationId, stationLines);
     }
   }
-  const result = new Map<string, readonly string[]>();
-  for (const [stationId, operators] of names) result.set(stationId, [...operators]);
+  const result = new Map<string, { operators: readonly string[]; lines: readonly string[] }>();
+  for (const [stationId, operators] of names) {
+    result.set(stationId, { operators: [...operators], lines: [...(lines.get(stationId) ?? [])] });
+  }
   return result;
 }
 
@@ -85,13 +99,14 @@ export function buildStationLabels(
   nameOverrides: ReadonlyMap<string, string> = new Map(),
 ): ReadonlyMap<string, string> {
   const cityNameById = new Map(network.cities.map(city => [city.id, city.name]));
-  const operators = operatorsByStation(network);
+  const affiliations = affiliationsByStation(network);
   const contexts: StationLabelContext[] = network.stations.map(station => ({
     id: station.id,
     name: nameOverrides.get(station.id) ?? station.name,
     code: station.code,
     city: cityNameById.get(station.cityId) ?? null,
-    operators: operators.get(station.id) ?? [],
+    operators: affiliations.get(station.id)?.operators ?? [],
+    lines: affiliations.get(station.id)?.lines ?? [],
   }));
   const contextById = new Map(contexts.map(context => [context.id, context]));
 

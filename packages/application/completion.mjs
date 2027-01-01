@@ -1,4 +1,4 @@
-import { active, day, independent, requireValue } from './validation.mjs';
+import { active, day, EARLIEST_BUSINESS_DATE, independent, requireValue } from './validation.mjs';
 import { decodeFacts } from './records.mjs';
 import { buildDateView, mileage, passengerEndpointsAvailable, sectionStatus, statisticalSections } from './date-view.mjs';
 
@@ -76,7 +76,7 @@ export function deriveCompletion(network, onDate, mappedFacts, pending) {
 
 export function calculateCompletion(input, network, onDate) {
   const facts = decodeFacts(input);
-  day(onDate, 'statistics.onDate', '1997-01-01');
+  day(onDate, 'statistics.onDate', EARLIEST_BUSINESS_DATE);
   requireValue(network && onDate <= network.knowledgeThrough, 'E_SNAPSHOT', 'statistics.snapshot', 'No verified snapshot for statistics date');
   const mappedFacts = [], pending = [];
   for (const layer of ['basic', 'advanced']) {
@@ -101,7 +101,7 @@ function summary(network, sections, completed) {
 }
 
 export function buildStatistics(network, completedSectionIds, completedStationIds, onDate) {
-  day(onDate, 'statistics.onDate', '1997-01-01');
+  day(onDate, 'statistics.onDate', EARLIEST_BUSINESS_DATE);
   requireValue(onDate <= network.knowledgeThrough, 'E_SNAPSHOT', 'statistics.onDate', 'No verified snapshot for statistics date');
   const normal = [], retired = [];
   for (const section of statisticalSections(network, onDate)) {

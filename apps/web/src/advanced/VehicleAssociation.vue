@@ -3,13 +3,13 @@ import { onMounted, onUnmounted, ref, watch } from 'vue';
 import type { VehicleRef } from '../../../../packages/application/records.mjs';
 import { useVehicleLookup } from './useVehicleLookup';
 
-const props = defineProps<{ vehicleRef: VehicleRef; occurredOn: string; lazy?: boolean }>();
+const props = defineProps<{ vehicleRef: VehicleRef; cityId?: string | null; occurredOn: string; lazy?: boolean }>();
 const root = ref<HTMLElement>();
 const waiting = ref(import.meta.env.VITE_TRANSIT_PILOT === '1' && props.lazy === true
   && typeof IntersectionObserver !== 'undefined');
 let observer: IntersectionObserver | undefined;
 const { available, pilot, associationState: state, selected: choice, resolve: load } = useVehicleLookup({
-  date: () => waiting.value ? '' : props.occurredOn,
+  cityId: () => props.cityId, date: () => waiting.value ? '' : props.occurredOn,
   reference: () => waiting.value ? undefined : props.vehicleRef,
 });
 onMounted(() => {
@@ -25,8 +25,8 @@ watch(() => props.lazy, lazy => {
   if (!lazy) { waiting.value = false; observer?.disconnect(); }
 });
 onUnmounted(() => observer?.disconnect());
-watch(() => props.vehicleRef.matchStatus, status => {
-  if (!pilot && status === 'matched' && available) void load();
+watch([() => props.vehicleRef.matchStatus, () => props.cityId, available], ([status]) => {
+  if (!pilot && status === 'matched' && available.value) void load();
 }, { immediate: true });
 </script>
 

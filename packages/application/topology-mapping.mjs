@@ -35,7 +35,7 @@
  * record.sectionIds 的直接累加，pending 直接并入 completion 的 pending 数组。completion
  * 的 accumulate 取最早日期，因此合并组内每条事实都携带组内最晚日期即可保证最终最早日期正确。
  */
-import { active, array, day, fields, freeze, object, requireValue, text } from './validation.mjs';
+import { active, array, day, EARLIEST_BUSINESS_DATE, fields, freeze, object, requireValue, text } from './validation.mjs';
 import { closureForSection, passengerEndpointsAvailable, sectionAvailableForRide, validateRecordPath } from './date-view.mjs';
 import { indexSectionMappings, stationInsertions } from './station-insertion.mjs';
 import { MAX_RECORDS_PER_LAYER } from './records.mjs';
@@ -377,7 +377,7 @@ function evaluate(record, layer, topology, reviewed, network) {
 export function mapRecordFacts(input = {}) {
   object(input, 'mapping');
   const facts = object(input.facts, 'mapping.facts');
-  day(input.onDate, 'mapping.onDate', '1997-01-01');
+  day(input.onDate, 'mapping.onDate', EARLIEST_BUSINESS_DATE);
   const network = object(input.network, 'mapping.network');
   requireValue(typeof network.snapshotId === 'string' && Array.isArray(network.stations) &&
     Array.isArray(network.sections), 'E_FORMAT', 'mapping.network', 'Expected a decoded transit snapshot');

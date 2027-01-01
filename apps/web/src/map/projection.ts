@@ -163,3 +163,15 @@ export function unproject(frame: ProjectionFrame, screen: ScreenPoint): GeoPoint
     y: frame.center.y - (screen.y - frame.height / 2) / frame.scale,
   });
 }
+
+/** 约三度以内保留 12 倍，跨区域视图按覆盖跨度放宽，最高 64 倍。 */
+export function maximumMapZoom(frame: ProjectionFrame): number {
+  const north = unproject(frame, { x: frame.width / 2, y: 0 });
+  const south = unproject(frame, { x: frame.width / 2, y: frame.height });
+  const centerLatitude = (north.latitude + south.latitude) / 2;
+  // 经度使用连续投影跨度，避免跨 180° 经线时误算成绕地球一圈。
+  const longitudeSpan = frame.width / frame.scale * DEGREES_PER_RADIAN
+    * Math.cos(centerLatitude * RADIANS_PER_DEGREE);
+  const span = Math.max(longitudeSpan, north.latitude - south.latitude);
+  return Math.min(64, Math.max(12, 12 * span / 3));
+}

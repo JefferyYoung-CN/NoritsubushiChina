@@ -4,7 +4,7 @@ import VehicleFields from '../../src/advanced/VehicleFields.vue';
 import VehicleAssociation from '../../src/advanced/VehicleAssociation.vue';
 import { searchVehicles } from '../../src/advanced/vehicle-pilot-client';
 
-vi.mock('../../src/transit-pilot', () => ({ getVehicleVersion: () => 'a'.repeat(64) }));
+vi.mock('../../src/transit-pilot', () => ({ getVehicleVersion: (cityId?: string | null) => cityId === '020' ? 'a'.repeat(64) : null }));
 vi.mock('../../src/advanced/useVehicleLibrary', async () => {
   const { shallowRef, ref } = await import('vue');
   return { useVehicleLibrary: () => ({ available: true, library: shallowRef(null), state: ref('idle'), load: vi.fn() }) };
@@ -16,7 +16,7 @@ const request = vi.fn();
 const wrappers: ReturnType<typeof mount>[] = [];
 const response = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 function fields() {
-  const wrapper = mount(VehicleFields, { props: { occurredOn: '2025-01-01', vehicleRef: choice.ref,
+  const wrapper = mount(VehicleFields, { props: { cityId: '020', occurredOn: '2025-01-01', vehicleRef: choice.ref,
     modelValue: { model: '', number: '手填原值', formation: '' } } });
   wrappers.push(wrapper);
   return wrapper;
@@ -97,7 +97,7 @@ test('旧记录滚入可视区后直接回显车辆，无需额外确认', async
   });
   request.mockResolvedValue(response({ version, item: choice }));
   const association = mount(VehicleAssociation, { props: { vehicleRef: choice.ref,
-    occurredOn: '2025-01-01', lazy: true } });
+    cityId: '020', occurredOn: '2025-01-01', lazy: true } });
   wrappers.push(association);
   await flushPromises();
   expect(request).not.toHaveBeenCalled();

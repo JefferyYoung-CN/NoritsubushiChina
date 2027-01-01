@@ -9,7 +9,7 @@ import DateField from '../../src/components/DateField.vue';
 const wrappers: ReturnType<typeof mount>[] = [];
 const render = (props: Record<string, unknown> = {}) => {
   const wrapper = mount(DateField, {
-    props: { id: 'test-date', value: '2024-06-01', min: '1997-01-01', max: '2026-10-30', ...props },
+    props: { id: 'test-date', value: '2024-06-01', min: '1990-01-01', max: '2026-10-30', ...props },
   });
   wrappers.push(wrapper);
   return wrapper;
@@ -25,7 +25,7 @@ describe('DateField', () => {
     const field = input(wrapper);
     expect(field.attributes('id')).toBe('test-date');
     expect(field.attributes('type')).toBe('date');
-    expect(field.attributes('min')).toBe('1997-01-01');
+    expect(field.attributes('min')).toBe('1990-01-01');
     expect(field.attributes('max')).toBe('2026-10-30');
     expect(field.attributes('disabled')).toBeDefined();
     expect(field.attributes('aria-invalid')).toBe('true');
@@ -129,7 +129,7 @@ describe('DateField', () => {
 
   test('格式合法但越界或格式不完整都不 emit', async () => {
     const wrapper = render();
-    for (const value of ['2027-01-01', '1996-12-31', '2024-2-3', '']) {
+    for (const value of ['2027-01-01', '1989-12-31', '2024-2-3', '']) {
       await input(wrapper).setValue(value);
       expect(wrapper.emitted('change')).toBeUndefined();
     }
