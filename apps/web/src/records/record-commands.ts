@@ -8,6 +8,7 @@
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 import { MAX_RECORDS_PER_LAYER } from '../../../../packages/application/records.mjs';
 import type { RideDetails, VehicleDetails, VehicleRef } from '../../../../packages/application/records.mjs';
+import { active } from '../../../../packages/application/validation.mjs';
 
 export type RecordLayer = 'basic' | 'advanced';
 
@@ -104,6 +105,11 @@ export interface AdvancedDetails {
   readonly viaStations: readonly string[];
 }
 
+function stationNameOnDate(network: TransitNetwork, stationId: string, onDate: string): string | undefined {
+  return network.names.find(row => row.stationId === stationId && active(row, onDate))?.name
+    ?? network.stations.find(station => station.id === stationId)?.name;
+}
+
 /** 由有序区间还原里程与途经站：只认事实层里已经存下的 sectionIds，不重新选径。 */
 function advancedDetails(network: TransitNetwork, record: RecordSummaryInput): AdvancedDetails {
   const sections = (record.sectionIds ?? [])
@@ -120,7 +126,7 @@ function advancedDetails(network: TransitNetwork, record: RecordSummaryInput): A
     else if (section.toStationId === current) current = section.fromStationId;
     else return { mileageMetres, viaStations: [] };
     if (current !== record.toStationId) {
-      const name = network.stations.find((station) => station.id === current)?.name;
+      const name = stationNameOnDate(network, current, record.occurredOn);
       if (name) viaStations.push(name);
     }
   }
@@ -133,8 +139,8 @@ export function summarizeRecords(
 ): RecordSummary[] {
   const physicalNames = new Map(network.lines.map(line => [line.id, line.name]));
   const serviceNames = new Map(network.services.map(service => [service.id, service.name]));
-  const stationName = (id: string, layer: RecordLayer) =>
-    network.stations.find((station) => station.id === id)?.name ?? (layer === 'advanced' ? '未知车站' : id);
+  const stationName = (id: string, layer: RecordLayer, onDate: string) =>
+    stationNameOnDate(network, id, onDate) ?? (layer === 'advanced' ? '未知车站' : id);
   const lineName = (id: string, layer: RecordLayer) =>
     serviceNames.get(id) ?? (layer === 'advanced' ? '未知线路' : id);
   return (['basic', 'advanced'] as const).flatMap((layer) =>
@@ -142,7 +148,7 @@ export function summarizeRecords(
       id: record.id,
       layer,
       onDate: record.occurredOn,
-      endpoints: `${stationName(record.fromStationId, layer)} → ${stationName(record.toStationId, layer)}`,
+      endpoints: `${stationName(record.fromStationId, layer, record.occurredOn)} → ${stationName(record.toStationId, layer, record.occurredOn)}`,
       lineNames: record.physicalLineId
         ? [physicalNames.get(record.physicalLineId) ?? (layer === 'advanced' ? '未知线路' : record.physicalLineId)]
         : (record.serviceLineIds ?? []).map(id => lineName(id, layer)),

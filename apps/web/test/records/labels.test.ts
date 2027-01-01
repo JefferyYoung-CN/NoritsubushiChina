@@ -11,6 +11,7 @@
 import { describe, expect, test } from 'vitest';
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 import { buildStationLabels, labelOf, searchNetwork, sectionsAtStation } from '../../src/records/labels';
+import { describeSavePlan, describeSavedPlan } from '../../src/records/save-plan';
 import { fixtureNetwork, ON_DATE } from '../integration/fixtures';
 import { makeNetwork, makeSection, makeStation } from '../map/fixtures';
 
@@ -206,6 +207,29 @@ describe('onDate：当日有效站名与快照静态站名', () => {
     expect(labels.get('s2')).toEqual({ id: 's2', name: '中央', label: '中央', disambiguated: false });
     // 站名记录在当日已过期，退回车站自身名称。
     expect(labels.get('s3')).toEqual({ id: 's3', name: '公园', label: '公园', disambiguated: false });
+  });
+
+  test('labelOf 按日期显示历史名，不传日期仍保留静态消歧标签', () => {
+    const network = datedNetwork();
+    expect(labelOf(network, 's1')).toBe('中央（1号线）');
+    expect(labelOf(network, 's3')).toBe('公园');
+    expect(labelOf(network, 's1', '2010-06-01')).toBe('新中央');
+    expect(labelOf(network, 's3', '2010-06-01')).toBe('中央公园');
+    expect(labelOf(network, 's3', '2015-01-01')).toBe('公园');
+    expect(labelOf(network, 'missing', '2010-06-01')).toBe('missing');
+  });
+
+  test('保存预览与回执传日期时显示历史名，不传日期保留静态标签', () => {
+    const network = datedNetwork();
+    const run = { fromStationId: 's3', toStationId: 's2', sectionIds: ['sec2'] };
+    const plan = { total: 2, covered: 1, runs: [run] };
+    const saved = { ...plan, runs: [{ ...run, id: 'saved-1' }] };
+    expect(describeSavePlan(plan, network, '2010-06-01'))
+      .toBe('本次将保存 1 段：中央公园→中央（1/2 段此前已记录）。');
+    expect(describeSavedPlan(saved, network, '2010-06-01')).toBe('补录已保存：中央公园→中央。');
+    expect(describeSavePlan(plan, network))
+      .toBe('本次将保存 1 段：公园→中央（2号线）（1/2 段此前已记录）。');
+    expect(describeSavedPlan(saved, network)).toBe('补录已保存：公园→中央（2号线）。');
   });
 });
 

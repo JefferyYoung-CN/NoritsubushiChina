@@ -1,5 +1,6 @@
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 import { FARE_CURRENCIES } from '../../../../packages/application/records.mjs';
+import { active } from '../../../../packages/application/validation.mjs';
 import type { RecordSummaryInput } from '../records/record-commands';
 
 export interface RideRanking { readonly label: string; readonly count: number }
@@ -42,7 +43,7 @@ function top(counts: ReadonlyMap<string, number>, labels?: ReadonlyMap<string, s
 }
 
 /** Statistics never fall back to station codes. Equal names gain city/line context and a local ordinal if needed. */
-function stationLabels(network: TransitNetwork): Map<string, string> {
+function stationLabels(network: TransitNetwork, latestStationDate: ReadonlyMap<string, string>): Map<string, string> {
   const cities = new Map(network.cities.map(city => [city.id, readable(city.name)]));
   const lineNames = new Map(network.lines.map(line => [line.id, readable(line.name)]));
   const stationLines = new Map<string, Set<string>>();
@@ -57,7 +58,9 @@ function stationLabels(network: TransitNetwork): Map<string, string> {
   }
   const groups = new Map<string, TransitNetwork['stations'][number][]>();
   for (const station of network.stations) {
-    const name = readable(station.name) || '站名待补全';
+    const date = latestStationDate.get(station.id);
+    const historicalName = date ? network.names.find(row => row.stationId === station.id && active(row, date))?.name : undefined;
+    const name = readable(historicalName) || readable(station.name) || '站名待补全';
     const group = groups.get(name) ?? [];
     group.push(station);
     groups.set(name, group);
@@ -92,13 +95,12 @@ export function rideStatistics(
   for (const line of network?.lines ?? []) lineLabels.set(`physical:${line.id}`, readable(line.name) || '线路名称待补全');
   const serviceIds = new Set(network?.services.map(service => service.id) ?? []);
   const physicalIds = new Set(network?.lines.map(line => line.id) ?? []);
-  const stations = network ? stationLabels(network) : new Map<string, string>();
   const lineCounts = new Map<string, number>();
   const stationCounts = new Map<string, number>();
+  const latestStationDate = new Map<string, string>();
   const vehicleCounts = new Map<string, number>();
   const periods = new Map<string, RidePeriod>();
   const fares = new Map<string, { cents: bigint; count: number }>();
-  let unknownStationCount = 0;
   let totalLengthMetres = 0;
   let totalSectionCount = 0;
   let missingSectionCount = 0;
@@ -134,11 +136,8 @@ export function rideStatistics(
       for (const id of physical) if (physicalIds.has(id)) increment(lineCounts, `physical:${id}`);
     }
     for (const id of [record.fromStationId, record.toStationId]) {
-      if (!stations.has(id)) {
-        unknownStationCount++;
-        stations.set(id, `站名待补全（站点 ${unknownStationCount}）`);
-      }
       increment(stationCounts, id);
+      if (record.occurredOn > (latestStationDate.get(id) ?? '')) latestStationDate.set(id, record.occurredOn);
     }
     const vehicle = [record.vehicleDetails?.model, record.vehicleDetails?.formation,
       record.vehicleDetails?.number, record.vehicle].map(readable).find(Boolean);
@@ -151,6 +150,14 @@ export function rideStatistics(
       total.cents += cents;
       total.count++;
       fares.set(fare.currency, total);
+    }
+  }
+  const stations = network ? stationLabels(network, latestStationDate) : new Map<string, string>();
+  let unknownStationCount = 0;
+  for (const id of stationCounts.keys()) {
+    if (!stations.has(id)) {
+      unknownStationCount++;
+      stations.set(id, `站名待补全（站点 ${unknownStationCount}）`);
     }
   }
   return {

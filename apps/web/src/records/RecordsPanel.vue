@@ -39,7 +39,7 @@ const emit = defineEmits<{
 
 const note = ref('');
 const localMessage = ref('');
-const submitted = ref<{ id: string; note: string } | null>(null);
+const submitted = ref<{ id: string; note: string; onDate: string } | null>(null);
 const summary = ref<HTMLElement | null>(null);
 /**
  * 保存回执：`savedRecordId` 只表示提交已完成，写入了什么以工作区回执 `lastSave` 为准。
@@ -49,7 +49,9 @@ watch(() => props.savedRecordId, id => {
   // 切页后由全局横幅重试保存，重新挂载的面板没有本地提交信息。
   if (!id || (submitted.value && id !== submitted.value.id)) return;
   const lastSave = props.lastSave ?? null;
-  localMessage.value = lastSave ? describeSavedPlan(lastSave, props.network) : '补录已保存。';
+  localMessage.value = lastSave
+    ? describeSavedPlan(lastSave, props.network, submitted.value?.onDate ?? props.view?.onDate)
+    : '补录已保存。';
   if ((lastSave === null || lastSave.runs.length > 0) && note.value === submitted.value?.note) {
     note.value = '';
   }
@@ -77,13 +79,13 @@ const savePreview = computed(() => {
   if (props.busy && submitted.value) return '';
   const plan = basicSavePlan(props.view, props.facts.basic, props.reviewed);
   if (!plan || plan.covered === 0) return '';
-  return describeSavePlan(plan, props.network);
+  return describeSavePlan(plan, props.network, props.view?.onDate);
 });
 const routeHint = computed(() => {
   if (!props.view) return '请先选择物理线路，再选择出发站和到达站。';
   if (props.view.empty) return '该日期没有可用线路数据。';
   if (!props.view.routeAvailable) return '所选起终点在该日期没有可办客的完整径路。';
-  return `${props.view.onDate} · ${labelOf(props.network, props.view.fromStationId ?? '')} → ${labelOf(props.network, props.view.toStationId ?? '')}`;
+  return `${props.view.onDate} · ${labelOf(props.network, props.view.fromStationId ?? '', props.view.onDate)} → ${labelOf(props.network, props.view.toStationId ?? '', props.view.onDate)}`;
 });
 const feedback = computed(() => props.alert?.message ?? localMessage.value);
 const feedbackRetryable = computed(() => props.alert?.retryable ?? false);
@@ -101,7 +103,7 @@ function submit(): void {
     return;
   }
   const command = commandFromDraft(draft.value, newRecordId());
-  submitted.value = { id: command.id, note: note.value };
+  submitted.value = { id: command.id, note: note.value, onDate: draft.value.onDate };
   emit('add', command);
   localMessage.value = '记录已提交，等待保存与重算。';
 }

@@ -47,20 +47,20 @@ export function basicSavePlan(view: DateView | null, basic: readonly RecordSumma
   return planBasicSplit(view, basic, reviewed);
 }
 
-function runLabels(runs: readonly BasicRun[], network: TransitNetwork): string {
-  return runs.map(run => `${labelOf(network, run.fromStationId)}→${labelOf(network, run.toStationId)}`).join('、');
+function runLabels(runs: readonly BasicRun[], network: TransitNetwork, onDate?: string): string {
+  return runs.map(run => `${labelOf(network, run.fromStationId, onDate)}→${labelOf(network, run.toStationId, onDate)}`).join('、');
 }
 
 /** 保存前：说明这次会写入什么；已被完全覆盖时必须讲清不会产生新记录。 */
-export function describeSavePlan(plan: BasicSavePlan, network: TransitNetwork): string {
+export function describeSavePlan(plan: BasicSavePlan, network: TransitNetwork, onDate?: string): string {
   if (plan.runs.length === 0) return '本次区间全部此前已记录，保存不会产生新记录。';
-  return `本次将保存 ${plan.runs.length} 段：${runLabels(plan.runs, network)}（${plan.covered}/${plan.total} 段此前已记录）。`;
+  return `本次将保存 ${plan.runs.length} 段：${runLabels(plan.runs, network, onDate)}（${plan.covered}/${plan.total} 段此前已记录）。`;
 }
 
 /** 保存后：按实际落库结果反馈，不用推测的区间覆盖数量代替结果。 */
-export function describeSavedPlan(lastSave: LastSave, network: TransitNetwork): string {
+export function describeSavedPlan(lastSave: LastSave, network: TransitNetwork, onDate?: string): string {
   if (lastSave.runs.length === 0) return '本次区间全部此前已记录，未产生新记录。';
-  const labels = runLabels(lastSave.runs, network);
+  const labels = runLabels(lastSave.runs, network, onDate);
   if (lastSave.runs.length === 1) return `补录已保存：${labels}。`;
   return `补录已拆分为 ${lastSave.runs.length} 段保存：${labels}。`;
 }

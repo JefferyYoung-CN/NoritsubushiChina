@@ -79,6 +79,29 @@ describe('高频线路和车站', () => {
       .toEqual([{ label: '站A', count: 2 }]);
   });
 
+  test('车站排行按筛选范围内各站最晚乘降日期显示站名，跨年更名仍合并计数', () => {
+    const renamedNetwork: TransitNetwork = { ...network,
+      stations: network.stations.map(station => station.id === 'A' ? { ...station, name: '当前甲站' } : station),
+      names: [
+        { stationId: 'B', name: '历史乙站', from: '2000-01-01', until: '2025-01-01' },
+        { stationId: 'A', name: '历史甲站', from: '2000-01-01', until: '2025-01-01' },
+        { stationId: 'A', name: '过渡甲站', from: '2025-01-01', until: '2026-01-01' },
+        { stationId: 'A', name: '当前甲站', from: '2026-01-01', until: null }],
+    };
+    const records = [
+      ride({ occurredOn: '2025-01-01', toStationId: 'A' }),
+      ride({ occurredOn: '2023-12-31' }),
+      ride({ occurredOn: '2024-12-31', toStationId: 'A' }),
+    ];
+    const historical = [{ label: '历史甲站', count: 1 }, { label: '历史乙站', count: 1 }];
+    expect(rideStatistics(records, renamedNetwork, '2023').stations)
+      .toEqual(historical);
+    expect(rideStatistics([records[1]], renamedNetwork).stations)
+      .toEqual(historical);
+    expect(rideStatistics(records, renamedNetwork).stations)
+      .toEqual([{ label: '过渡甲站', count: 5 }, { label: '历史乙站', count: 1 }]);
+  });
+
   test('线路与车站仅保留 Top 10，按次数排序且站名消歧无内部码', () => {
     const stationIds = Array.from({ length: 12 }, (_, index) => `STN-${index}`);
     const stations = stationIds.map((id, index) => ({ ...network.stations[0], id, code: id,

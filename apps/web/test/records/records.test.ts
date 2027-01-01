@@ -12,6 +12,7 @@ function network(): TransitNetwork {
       { id: 's2', code: '201', name: '同名站', cityId: 'c2', latitude: null, longitude: null },
       { id: 's3', code: '102', name: '示例站', cityId: 'c1', latitude: 23, longitude: 113 },
     ],
+    names: [],
     lines: [{ id: 'l1', name: '1号线' }, { id: 'l2', name: '2号线' }],
     sections: [
       { id: 'sec1', lineId: 'l1', fromStationId: 's1', toStationId: 's3' },
@@ -80,5 +81,29 @@ describe('记录草稿与列表摘要', () => {
     );
     expect(rows[0]?.endpoints).toContain('同名站');
     expect(rows[0]?.endpoints).toContain('missing');
+  });
+
+  test('基础与进阶摘要按乘车日期显示起终点和经由站历史名，缺历史时回退静态名', () => {
+    const names = ['s1', 's2', 's3'].flatMap((stationId, index) => [
+      { stationId, name: `示例旧站${index + 1}`, from: '2000-01-01', until: '2026-05-01' },
+      { stationId, name: `示例新站${index + 1}`, from: '2026-05-01', until: null },
+    ]);
+    const historicalNetwork = { ...network(), names };
+    const record = { id: 'history', fromStationId: 's1', toStationId: 's2', sectionIds: ['sec1', 'sec2'], note: '', vehicle: '' };
+    for (const { occurredOn, prefix } of [
+      { occurredOn: '2026-04-30', prefix: '示例旧站' },
+      { occurredOn: '2026-05-01', prefix: '示例新站' },
+    ]) {
+      const dated = { ...record, occurredOn };
+      const rows = summarizeRecords({ basic: [dated], advanced: [dated] }, historicalNetwork);
+      expect(rows.map(row => row.endpoints)).toEqual([`${prefix}1 → ${prefix}2`, `${prefix}1 → ${prefix}2`]);
+      expect(rows[1]?.details?.viaStations).toEqual([`${prefix}3`]);
+    }
+
+    const dated = { ...record, occurredOn: '2026-05-01' };
+    const withoutActiveNames = { ...historicalNetwork, names: names.filter(row => row.until !== null) };
+    const fallback = summarizeRecords({ basic: [dated], advanced: [dated] }, withoutActiveNames);
+    expect(fallback.map(row => row.endpoints)).toEqual(['同名站 → 同名站', '同名站 → 同名站']);
+    expect(fallback[1]?.details?.viaStations).toEqual(['示例站']);
   });
 });

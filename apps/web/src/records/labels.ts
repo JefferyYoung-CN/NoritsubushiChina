@@ -6,7 +6,7 @@
  * 不改变选中状态，不猜缺失坐标或历史名称。
  *
  * 传 `onDate` 时按乘车日期取当日有效站名并作为分组键（线路图、无障碍名、手动选站
- * 三处一致的基础）；不传则沿用快照里的静态站名（已保存记录与全域搜索的既有口径）。
+ * 三处一致的基础）；不传则沿用快照里的静态站名（如全域搜索）。
  */
 import type { TransitNetwork } from '../../../../packages/application/reader.mjs';
 import { active } from '../../../../packages/application/validation.mjs';
@@ -202,10 +202,10 @@ export function buildStationLabels(network: TransitNetwork, onDate?: string): Ma
 }
 
 /** 单站标签；未知站点回退到 id，调用方据此显示“未知站点”占位。 */
-export function labelOf(network: TransitNetwork, stationId: string): string {
+export function labelOf(network: TransitNetwork, stationId: string, onDate?: string): string {
   const station = network.stations.find((row) => row.id === stationId);
   if (!station) return stationId;
-  return buildStationLabels(network).get(stationId)?.label ?? station.name;
+  return buildStationLabels(network, onDate).get(stationId)?.label ?? displayName(network, station, onDate);
 }
 
 /** 站/区间统一搜索：站按名称、编号、消歧标签；区间按端点站名与该区间所属线路名。 */
