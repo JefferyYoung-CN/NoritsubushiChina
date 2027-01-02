@@ -8,6 +8,39 @@ const statisticsRows: typeof groupedStatisticsRows = (...args) => groupedStatist
 const cityNames = new Map([['c1', '示例市']]);
 
 describe('运营商和运营线路的物理区间集合', () => {
+  test('临停期间换代后仅归属当日新服务，永久废线仍回溯停运前服务', () => {
+    const original = fixtureNetwork();
+    const network = { ...original,
+      services: [
+        { ...original.services[0], until: '2024-03-01' },
+        { ...original.services[0], id: 'S2', from: '2024-03-01' },
+        { ...original.services[0], id: 'S3', until: '2024-04-01' },
+      ],
+      sections: original.sections.map(row => row.id === 'sBD' ? { ...row, until: '2024-04-01' } : row),
+      memberships: [
+        { ...original.memberships[0], until: '2024-03-01' },
+        { ...original.memberships[0], serviceId: 'S2', from: '2024-03-01' },
+        { ...original.memberships[1], serviceId: 'S3', until: '2024-04-01' },
+      ],
+      policies: { ...original.policies,
+        suspensions: [{ lineId: 'L1', sectionIds: ['sAB'], from: '2024-02-01', until: null }],
+        closures: [{ lineId: 'L1', sectionIds: ['sBD'], closedOn: '2024-04-01' }],
+      },
+    };
+    const result = dimensionCompletion(network, ON_DATE, ['sAB', 'sBD']);
+    const dimensions = buildDimensionStatistics(network, result);
+    expect(dimensions.lines.map(row => row.id)).toEqual(['S2', 'S3']);
+    expect(dimensions.lines[0]).toMatchObject({
+      normal: { denominator: { sectionCount: 1 }, completed: { sectionCount: 1 } },
+      retired: { denominator: { sectionCount: 0 } },
+    });
+    expect(dimensions.lines[1]).toMatchObject({
+      normal: { denominator: { sectionCount: 0 } },
+      retired: { denominator: { sectionCount: 1 }, completed: { sectionCount: 1 } },
+    });
+    expect(result.statistics.temporarySectionCount).toBe(1);
+  });
+
   test('区间废弃后保留最后共同有效的服务归属，不借用更晚但从未提供服务的成员', () => {
     const original = fixtureNetwork();
     const network = { ...original,

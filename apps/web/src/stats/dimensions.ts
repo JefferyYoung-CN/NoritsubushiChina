@@ -25,14 +25,20 @@ export function buildDimensionStatistics(network: TransitNetwork, result: Dimens
   const retiredIds = new Set(sections.filter(section => closureForSection(section, network, onDate)).map(section => section.id));
   const operatorSections = new Map<string, Set<string>>();
   const serviceSections = new Map<string, Set<string>>();
-  // Retired sections retain their last jointly valid service membership.
   const services = new Map(network.services.map(service => [service.id, service]));
-  const eligibleIds = new Set(sections.map(section => section.id));
+  // 临停期间服务可能换代。按区间统一选日期，避免新旧服务同时计入。
+  const sectionsWithCurrentService = new Set<string>();
   for (const member of network.memberships) {
-    const section = sections.find(row => row.id === member.sectionId);
-    const memberDate = section ? serviceDateForSection(section, network, onDate) : onDate;
     const service = services.get(member.serviceId);
-    if (!eligibleIds.has(member.sectionId) || !service || !active(service, memberDate) || !active(member, memberDate)) continue;
+    if (service && active(service, onDate) && active(member, onDate)) sectionsWithCurrentService.add(member.sectionId);
+  }
+  const memberDates = new Map(sections.map(section => [
+    section.id, sectionsWithCurrentService.has(section.id) ? onDate : serviceDateForSection(section, network, onDate),
+  ]));
+  for (const member of network.memberships) {
+    const memberDate = memberDates.get(member.sectionId);
+    const service = services.get(member.serviceId);
+    if (!memberDate || !service || !active(service, memberDate) || !active(member, memberDate)) continue;
     const byService = serviceSections.get(service.id) ?? new Set<string>();
     byService.add(member.sectionId);
     serviceSections.set(service.id, byService);
