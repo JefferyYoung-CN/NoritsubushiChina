@@ -1,5 +1,5 @@
 export const APP_VERSION = 'alpha.02';
-export const DATA_VERSION = '2027.01.01';
+export const DATA_VERSION = '2027.01.02';
 
 export function formatDataVersion(sourceKind: string, snapshotAsOf?: string): string {
   if (sourceKind !== 'simulated') return DATA_VERSION;
