@@ -57,6 +57,7 @@ npm run demo:generate:showcase
 
 ## Git 与评审
 
-- 不要运行 `git push`、`git tag`，也不要发布版本；这些由维护者来做。
+- 在 `dev` 分支完成本任务改动且本地相关检查（如 `npm run typecheck`、`npm test`、`npm run build`、`npm run verify:gates` 等适用项）全部通过后，主会话可核对 `git diff`、仅暂存本任务改动并自动提交与 `git push origin dev`，以触发测试站自动部署；若检查未通过、无法在当前环境运行、当前不在 `dev` 或存在未明冲突，不得自动提交或推送。
+- 不要推送 `main`、强推、打 `git tag` 或发布正式版本；这些仍由维护者来做。被委派的子代理默认不执行 `git commit` / `git push`，由主会话验收后统一提交与推送。
 - 提交保持聚焦。不要提交生成产物、数据文件、编辑器配置或与本机相关的路径。
 - 提交信息与拉取请求正文里，写清行为变更及其原因。不要引用私有系统、内部任务标识或私有路径。
